@@ -187,6 +187,51 @@ test('ActorWorld resolves random object fields deterministically and restores RN
   assert.deepEqual([actual.scale, actual.imageAngle], [expected.scale, expected.imageAngle])
 })
 
+test('spinning emitters place one attached N-arm formation and restore it deterministically', () => {
+  const world = new ActorWorld()
+  world.setSeed(17)
+  world.setBlueprints([
+    { id: 'arm-bullet', name: 'Arm bullet', kind: 'bullet', modules: [] },
+    {
+      id: 'rotor', name: 'Rotor', kind: 'emitter', spinSpeed: 90,
+      emitter: {
+        spawnBlueprintId: 'arm-bullet', pattern: 'ring', intervalTicks: 1, count: 1, speed: 4,
+        attachToParent: true, emitOnceOnSpawn: true,
+        armLayout: { enabled: true, armCount: 4, bulletsPerArm: 2, spacing: 10, startRadius: 10 },
+      },
+      modules: [],
+    },
+  ])
+  const parent = world.spawn({ blueprintId: 'rotor', x: 100, y: 100 })
+  const children = [...world.actors.values()].filter(actor => actor.parentId === parent.instanceId)
+  assert.equal(children.length, 8)
+  assert.equal(children[0].localRadius, 10)
+  assert.equal(children[1].localRadius, 20)
+  assert.equal(children[2].localAngleDeg, 90)
+  assert.equal(children[0].speed, 0)
+
+  world.step50fps()
+  assert.equal(parent.spinAngleDeg, 90)
+  assert.ok(Math.abs(children[0].x - 100) < 1e-8)
+  assert.ok(Math.abs(children[0].y - 110) < 1e-8)
+  assert.equal([...world.actors.values()].filter(actor => actor.parentId === parent.instanceId).length, 8)
+
+  const snapshot = world.createSnapshot()
+  world.step50fps()
+  const expected = [...world.actors.values()]
+    .filter(actor => actor.parentId === parent.instanceId)
+    .map(actor => [actor.x, actor.y, actor.spinAngleDeg])
+  world.restoreSnapshot(snapshot)
+  world.step50fps()
+  const restored = [...world.actors.values()]
+    .filter(actor => actor.parentId === parent.instanceId)
+    .map(actor => [actor.x, actor.y, actor.spinAngleDeg])
+  assert.deepEqual(restored, expected)
+  const restoredChildren = [...world.actors.values()].filter(actor => actor.parentId === parent.instanceId)
+  world.actors.get(parent.instanceId).destroy()
+  assert.ok(restoredChildren.every(actor => !actor.alive))
+})
+
 test('disabled emitters and behavior modules preserve configuration without running', () => {
   const world = new ActorWorld()
   world.setBlueprints([{
@@ -244,6 +289,38 @@ test('block bounce reflects bullets and applies finite-bounce exhaustion modes',
   world.step50fps()
   assert.equal(passer.alive, true)
   assert.ok(passer.x > 100)
+})
+
+test('block bounce delay passes through blocks until the resolved tick and survives snapshots', () => {
+  const world = new ActorWorld()
+  world.setActiveBlockSegment({
+    id: 'room', name: 'Room', startSec: 0, endSec: 10,
+    blocks: [{ id: 'wall', x: 100, y: 100, w: 32, h: 32, tilesetId: 'tileBasic', tileX: 0, tileY: 0, tileSize: 32 }],
+  })
+  world.setSeed(41)
+  world.setBlueprints([{
+    id: 'delayed-bounce', name: 'Delayed bounce', kind: 'bullet',
+    bounceDelayTicks: { min: 2, max: 2 }, bounce: { enabled: true, maxBounces: 1 },
+    modules: [{ type: 'Linear', speed: 15, angle: 0 }],
+  }])
+  let actor = world.spawn({ blueprintId: 'delayed-bounce', x: 90, y: 120 })
+  assert.equal(actor.bounceDelayTicks, 2)
+
+  world.step50fps()
+  assert.equal(actor.x, 105)
+  assert.equal(actor.bounceCount, 0)
+  const snapshot = world.createSnapshot()
+  actor.bounceDelayTicks = 0
+  world.restoreSnapshot(snapshot)
+  actor = world.actors.get(actor.instanceId)
+  assert.equal(actor.bounceDelayTicks, 2)
+
+  world.step50fps()
+  assert.equal(actor.x, 120)
+  assert.equal(actor.bounceCount, 0)
+  world.step50fps()
+  assert.equal(actor.bounceCount, 1)
+  assert.equal(actor.hspeed, -15)
 })
 
 test('unified Actors combine collision, emission and platforms with deterministic scale wiggle', () => {

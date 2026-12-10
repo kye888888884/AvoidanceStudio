@@ -100,6 +100,9 @@ export interface EntityBlueprint {
   kind?: ActorKind
   collidable?: boolean
   isPlatform?: boolean
+  keepAliveOffscreen?: boolean
+  spinSpeed?: NumberOrRange
+  spinRandomSign?: boolean
   badgeColor?: string
   visual?: {
     sprite?: BulletSpriteType | 'none'
@@ -134,6 +137,15 @@ export interface EntityBlueprint {
     angleRelativeToPlayer?: boolean
     spreadDeg?: number
     spinSpeed?: number
+    attachToParent?: boolean
+    emitOnceOnSpawn?: boolean
+    armLayout?: {
+      enabled: boolean
+      armCount: number
+      bulletsPerArm: number
+      spacing: number
+      startRadius: number
+    }
     bulletTag?: string
     spawnArea?: {
       enabled: boolean
@@ -157,6 +169,7 @@ export interface EntityBlueprint {
     startAngleDeg?: number
   }>
   maxTicks?: NumberOrRange
+  bounceDelayTicks?: NumberOrRange
   blinkPeriodTicks?: number
   bounce?: {
     enabled: boolean

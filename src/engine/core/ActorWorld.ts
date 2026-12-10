@@ -63,6 +63,7 @@ export class ActorWorld {
   readonly rng = new SeededRng()
   private activeBlockSegment: BlockSegment | null = null
   private sequence = 0
+  private readonly stepActors: Actor[] = []
   private readonly spriteMaterials = new WeakMap<Actor, {
     sprite: string
     tint: string
@@ -90,6 +91,10 @@ export class ActorWorld {
   }
 
   moveActorWithBlockBounce(actor: Actor, dx: number, dy: number) {
+    if (actor.ageTicks < actor.bounceDelayTicks) {
+      actor.setPosition(actor.x + dx, actor.y + dy)
+      return
+    }
     const blocks = this.activeBlockSegment?.blocks
     if (!blocks?.length) {
       actor.setPosition(actor.x + dx, actor.y + dy)
@@ -273,6 +278,10 @@ export class ActorWorld {
       resolveNumberOrRange(value, fallback, this.rng)
     const x = resolve(options.x, 0)
     const y = resolve(options.y, 0)
+    const baseSpin = resolve(blueprint.spinSpeed, 0)
+    const spinSpeedDeg = baseSpin * (blueprint.spinRandomSign === true
+      ? this.rng.next() < 0.5 ? -1 : 1
+      : 1)
     const visual = blueprint.visual
     const resolvedBlueprint: EntityBlueprint = {
       ...blueprint,
@@ -283,6 +292,7 @@ export class ActorWorld {
         imageAngleSpeed: resolve(visual.imageAngleSpeed, 0),
       } } : {}),
       ...(blueprint.maxTicks !== undefined ? { maxTicks: resolve(blueprint.maxTicks, 0) } : {}),
+      bounceDelayTicks: Math.max(0, Math.floor(resolveNumberOrRange(blueprint.bounceDelayTicks, 0, this.rng))),
       ...(blueprint.emitter ? { emitter: {
         ...blueprint.emitter,
         intervalTicks: Math.max(1, Math.floor(resolve(blueprint.emitter.intervalTicks, 10))),
@@ -306,6 +316,7 @@ export class ActorWorld {
       ...(options.legacyMirror !== undefined ? { legacyMirror: options.legacyMirror } : {}),
       ...(spawnAngle !== undefined ? { angleOffset: spawnAngle } : {}),
       ...(options.emitterId ? { emitterId: options.emitterId } : {}),
+      spinSpeedDeg,
     }
     const actor = new Actor(resolvedBlueprint, x, y, actorOptions)
     if (options.speed !== undefined) {
@@ -354,25 +365,57 @@ export class ActorWorld {
         if (options.legacyMirror) child.visible = false
       }
     }
+    if (actor.emitter?.emitOnceOnSpawn && actor.emitter.enabled !== false && actor.emitter.spawnBlueprintId) {
+      actor.emittedOnceOnSpawn = true
+      this.emitFrom(actor)
+    }
     return actor
   }
 
   step50fps(player: Player | null = this.player, invincible = false) {
     this.player = player
-    const snapshot = [...this.actors.values()]
-    for (const actor of snapshot) {
+    let actorCount = 0
+    for (const actor of this.actors.values()) this.stepActors[actorCount++] = actor
+    this.stepActors.length = actorCount
+    for (let index = 0; index < actorCount; index++) {
+      const actor = this.stepActors[index]
       if (actor.alive && this.actors.get(actor.instanceId) === actor) {
+        if (actor.parentId === null && this.isOutsideHardKillZone(actor)) {
+          actor.destroy()
+          continue
+        }
         actor.step50fps(this)
+        if (actor.alive && actor.parentId === null && this.isOutsideHardKillZone(actor)) {
+          actor.destroy()
+          continue
+        }
         if (!actor.frozen && actor.alive) this.applySpeedPulse(actor)
       }
     }
-    for (const actor of snapshot) {
+    for (let index = 0; index < actorCount; index++) {
+      const actor = this.stepActors[index]
+      if (!actor.alive || actor.parentId === null) continue
+      const parent = this.actors.get(actor.parentId)
+      if (!parent?.alive) actor.destroy()
+      else {
+        actor.syncToAttachedParent(parent)
+        if (this.isOutsideHardKillZone(actor)) actor.destroy()
+      }
+    }
+    for (let index = 0; index < actorCount; index++) {
+      const actor = this.stepActors[index]
       if (!actor.alive || !actor.collidable || actor.legacyMirror || invincible || !player || player.dead) continue
       if (this.intersectsPlayer(actor, player)) player.kill()
     }
     for (const [id, actor] of this.actors) {
       if (!actor.alive) this.actors.delete(id)
     }
+    this.stepActors.length = 0
+  }
+
+  private isOutsideHardKillZone(actor: Actor) {
+    if (actor.isPlatform || actor.kind === 'platform' || actor.keepAliveOffscreen) return false
+    return actor.x < -400 || actor.x > 1200 || actor.y < -400 || actor.y > 1008
   }
 
   notifyBeat() {
@@ -382,7 +425,10 @@ export class ActorWorld {
   emitFrom(emitter: Actor) {
     const config = emitter.emitter
     if (!config?.spawnBlueprintId) return
-    const count = Math.max(1, Math.min(1000, Math.floor(config.count)))
+    const armLayout = config.armLayout?.enabled ? config.armLayout : undefined
+    const armCount = armLayout ? Math.max(1, Math.floor(armLayout.armCount)) : 0
+    const bulletsPerArm = armLayout ? Math.max(1, Math.floor(armLayout.bulletsPerArm)) : 0
+    const count = armLayout ? armCount * bulletsPerArm : Math.max(1, Math.min(1000, Math.floor(config.count)))
     const spawnArea = config.spawnArea?.enabled ? config.spawnArea : undefined
     const player = this.getPlayerPosition()
     const originX = config.spawnRelativeToPlayerPos ? player.x : emitter.x
@@ -391,32 +437,57 @@ export class ActorWorld {
       ? sampleSpawnAreaOffset(spawnArea, this.rng)
       : { x: 0, y: 0 }
     for (let index = 0; index < count; index++) {
+      const armIdx = armLayout ? Math.floor(index / bulletsPerArm) : 0
+      const stepIdx = armLayout ? index % bulletsPerArm : 0
+      const armAngle = armLayout ? (360 / armCount) * armIdx : 0
+      const localRadius = armLayout
+        ? Math.max(0, armLayout.startRadius) + Math.max(0, armLayout.spacing) * stepIdx
+        : 0
+      if (armLayout && armLayout.startRadius === 0 && stepIdx === 0 && armIdx > 0) continue
       const offset = spawnArea
         ? spawnArea.randomMode === 'per_burst' ? burstOffset : sampleSpawnAreaOffset(spawnArea, this.rng)
         : { x: 0, y: 0 }
-      const spawnX = originX + offset.x
-      const spawnY = originY + offset.y
+      const baseAngle = resolveNumberOrRange(config.angle, 0, this.rng) +
+        emitter.ageTicks * (config.spinSpeed ?? 0)
+      const angle = baseAngle + armAngle
+      const attachedRad = (angle + emitter.spinAngleDeg) * Math.PI / 180
+      const spawnX = originX + offset.x +
+        (armLayout ? Math.cos(attachedRad) * localRadius : 0)
+      const spawnY = originY + offset.y +
+        (armLayout ? Math.sin(attachedRad) * localRadius : 0)
       const aimedAngle = config.angleRelativeToPlayer || config.pattern === 'aimed'
         ? this.angleTowardPlayer(spawnX, spawnY, player, 10)
         : 0
-      const distributed = count > 1 && (config.spreadDeg ?? 0) > 0
+      const distributed = armLayout ? 0 : count > 1 && (config.spreadDeg ?? 0) > 0
         ? (index / (count - 1) - 0.5) * (config.spreadDeg ?? 0)
         : config.pattern === 'ring' || config.pattern === 'polygon'
         ? index * 360 / count
         : config.pattern === 'spiral' ? index * (config.spreadDeg || 18) : 0
-      const angle = aimedAngle + distributed + resolveNumberOrRange(config.angle, 0, this.rng) +
-        emitter.ageTicks * (config.spinSpeed ?? 0)
+      const bulletAngle = aimedAngle + distributed + angle
       const bullet = this.spawnBlueprint(config.spawnBlueprintId, {
         x: spawnX,
         y: spawnY,
-        angleOffset: angle,
+        angleOffset: bulletAngle,
         tag: config.bulletTag ?? emitter.tag,
         emitterId: emitter.instanceId,
         legacyMirror: emitter.legacyMirror,
         visible: emitter.legacyMirror ? false : undefined,
       })
       if (!bullet) continue
-      bullet.setLinearVelocity(resolveNumberOrRange(config.speed, 0, this.rng), angle)
+      if (config.attachToParent) {
+        bullet.parentId = emitter.instanceId
+        bullet.localRadius = localRadius
+        bullet.localAngleDeg = angle
+        bullet.parent = emitter
+        emitter.children.push(bullet)
+        bullet.hspeed = 0
+        bullet.vspeed = 0
+        bullet.speed = 0
+        bullet.x = emitter.x + Math.cos(attachedRad) * localRadius
+        bullet.y = emitter.y + Math.sin(attachedRad) * localRadius
+      } else {
+        bullet.setLinearVelocity(resolveNumberOrRange(config.speed, 0, this.rng), bulletAngle)
+      }
       if (emitter.legacyMirror) bullet.visible = false
     }
   }
@@ -657,22 +728,29 @@ export class ActorWorld {
     }
   }
 
-  getPlatformSurfaces(): PlatformSurface[] {
-    return [...this.actors.values()].filter(actor =>
-      actor.isPlatform && actor.alive && !actor.legacyMirror,
-    ).map(actor => ({
-      id: actor.instanceId,
-      x: actor.x - actor.width * actor.renderScaleX / 2,
-      y: actor.y - actor.height * actor.renderScaleY / 2,
-      previousY: actor.previousY - actor.height * actor.renderScaleY / 2,
-      width: actor.width * actor.renderScaleX,
-      height: actor.height * actor.renderScaleY,
-      dx: actor.dx,
-      dy: actor.dy,
-      active: actor.active,
-      alpha: actor.alpha,
-      color: actor.tint,
-    }))
+  getPlatformSurfaces(target: PlatformSurface[] = []): PlatformSurface[] {
+    let writeIndex = 0
+    for (const actor of this.actors.values()) {
+      if (!actor.isPlatform || !actor.alive || actor.legacyMirror) continue
+      const surface = target[writeIndex] ?? (target[writeIndex] = {
+        id: actor.instanceId, x: 0, y: 0, previousY: 0, width: 0, height: 0,
+        dx: 0, dy: 0, active: true, alpha: 1, color: '',
+      })
+      surface.id = actor.instanceId
+      surface.x = actor.x - actor.width * actor.renderScaleX / 2
+      surface.y = actor.y - actor.height * actor.renderScaleY / 2
+      surface.previousY = actor.previousY - actor.height * actor.renderScaleY / 2
+      surface.width = actor.width * actor.renderScaleX
+      surface.height = actor.height * actor.renderScaleY
+      surface.dx = actor.dx
+      surface.dy = actor.dy
+      surface.active = actor.active
+      surface.alpha = actor.alpha
+      surface.color = actor.tint
+      writeIndex++
+    }
+    target.length = writeIndex
+    return target
   }
 
   clearKind(kind: ActorKind) {
@@ -683,6 +761,7 @@ export class ActorWorld {
   }
 
   draw(ctx: CanvasRenderingContext2D, frame: number, sprites?: SpriteManager) {
+    const baseTransform = ctx.getTransform()
     const ordered = [...this.actors.values()]
       .filter(actor => actor.alive && actor.visible && !actor.legacyMirror)
       .sort((left, right) => rank[left.kind] - rank[right.kind])
@@ -724,10 +803,12 @@ export class ActorWorld {
             }
           }
           drawn = cached
-            ? sprites.drawPreparedComposite(ctx, cached.material, actor.x, actor.y, Math.floor(frame * 6 / 50), options)
+            ? sprites.drawPreparedComposite(ctx, cached.material, actor.x, actor.y, Math.floor(frame * 6 / 50), options, baseTransform)
             : sprites.drawSprite(ctx, key, actor.x, actor.y, Math.floor(frame * 6 / 50), options)
+          if (!cached) ctx.setTransform(baseTransform)
         } else {
           drawn = sprites.drawSprite(ctx, key, actor.x, actor.y, Math.floor(frame * 6 / 50), options)
+          ctx.setTransform(baseTransform)
         }
       }
       if (drawn) continue

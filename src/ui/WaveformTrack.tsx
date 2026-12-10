@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { AudioLoadStatus } from '../audio/AudioTimeline'
 import { DEFAULT_MARKER_COLOR, MARKER_COLOR_PALETTE } from '../types/timeline'
 import type { BlockSegment, EmitterTimelineSpan, TimelineMarker, TimelineRange } from '../types/timeline'
+import type { AvoidanceEngine } from '../engine/AvoidanceEngine'
 
 interface WaveformTrackProps {
   headerActions?: ReactNode
@@ -13,7 +14,7 @@ interface WaveformTrackProps {
   emitterSpans: EmitterTimelineSpan[]
   current: number
   isPlaying: boolean
-  getCurrentTimeSec: () => number
+  engine: AvoidanceEngine | null
   recentlyAddedMarkerId: string | null
   markers: TimelineMarker[]
   targetMarkerIds: string[]
@@ -69,7 +70,7 @@ const tickIntervals = [0.2, 0.5, 1, 5, 10]
 const TIMELINE_PADDING_X = 24
 
 export function WaveformTrack({
-  headerActions, peaks, audioDuration, duration, emitterSpans, current, isPlaying, getCurrentTimeSec, recentlyAddedMarkerId, markers, targetMarkerIds, selectedId, revealMarkerId, revealMarkerRequest, loadStatus,
+  headerActions, peaks, audioDuration, duration, emitterSpans, current, isPlaying, engine, recentlyAddedMarkerId, markers, targetMarkerIds, selectedId, revealMarkerId, revealMarkerRequest, loadStatus,
   formatTime, onSeek, onMarker, onMarkerDragStart, onMarkerTimeChange, onMarkerDragEnd,
   onDeleteMarker, onDeleteRange, onMoveRange, onColorRange, range, onRangeChange, onLoopRange,
   blockSegments, selectedBlockSegmentId, onSelectBlockSegment, onBlockSegmentChange,
@@ -77,10 +78,8 @@ export function WaveformTrack({
   const canvas = useRef<HTMLCanvasElement>(null)
   const overviewCanvas = useRef<HTMLCanvasElement>(null)
   const track = useRef<HTMLDivElement>(null)
-  const playhead = useRef<HTMLDivElement>(null)
-  const playheadHitZone = useRef<HTMLDivElement>(null)
-  const lastPlayheadX = useRef(Number.NaN)
-  const lastPlayheadHitZoneX = useRef(Number.NaN)
+  const playheadRef = useRef<HTMLDivElement>(null)
+  const layoutMetricsRef = useRef({ pxPerSec: 0, paddingLeft: TIMELINE_PADDING_X, durationSec: duration })
   const liveCurrent = useRef(current)
   liveCurrent.current = current
   const overview = useRef<HTMLDivElement>(null)
@@ -120,11 +119,30 @@ export function WaveformTrack({
   const axisBaseWidth = Math.max(1, trackWidth - TIMELINE_PADDING_X * 2)
   const contentWidth = Math.max(1, axisBaseWidth * zoom + TIMELINE_PADDING_X * 2)
   const timeAxisWidth = Math.max(1, contentWidth - TIMELINE_PADDING_X * 2)
+  const pxPerSec = timeAxisWidth / Math.max(1e-9, duration)
+  layoutMetricsRef.current = { pxPerSec, paddingLeft: TIMELINE_PADDING_X, durationSec: duration }
   const maxScroll = Math.max(0, contentWidth - trackWidth)
   const timeToX = (timeSec: number, zoomLevel = zoom) => {
     const axisWidth = Math.max(1, axisBaseWidth * zoomLevel)
     return TIMELINE_PADDING_X + clamp(timeSec, 0, duration) / Math.max(1e-9, duration) * axisWidth
   }
+  const updatePlayhead = (timeSec: number) => {
+    const { pxPerSec: latestPxPerSec, paddingLeft, durationSec } = layoutMetricsRef.current
+    const time = Number.isFinite(timeSec) ? Math.max(0, Math.min(durationSec, timeSec)) : 0
+    liveCurrent.current = time
+    const x = paddingLeft + Math.max(0, time) * latestPxPerSec
+    if (Number.isFinite(x) && playheadRef.current) {
+      playheadRef.current.style.transform = `translate3d(${x}px, 0, 0)`
+    }
+  }
+  useEffect(() => {
+    if (!engine) return
+    const unsubscribe = engine.subscribeFrame(timeSec => updatePlayhead(timeSec))
+    return () => { unsubscribe() }
+  }, [engine])
+  useLayoutEffect(() => {
+    updatePlayhead(engine ? engine.getCurrentTimeSec() : current)
+  }, [current, pxPerSec, duration, engine])
   const timeToPercent = (timeSec: number) => `${timeToX(timeSec) / contentWidth * 100}%`
   const timeToPercentWidth = (startSec: number, endSec: number) =>
     `${Math.max(0, endSec - startSec) / Math.max(1e-9, duration) * timeAxisWidth / contentWidth * 100}%`
@@ -217,27 +235,6 @@ export function WaveformTrack({
       ctx.fillRect(0, height / 2, width, 1)
     }
   }, [peaks, audioDuration, duration, zoom, visibleStart, visibleEnd, contentWidth, timeAxisWidth, trackWidth])
-
-  useEffect(() => {
-    if (!isPlaying) return
-    let raf = 0
-    const updatePlayhead = () => {
-      const time = Math.max(0, Math.min(duration, getCurrentTimeSec()))
-      liveCurrent.current = time
-      const x = timeToX(time)
-      if (playhead.current && Math.abs(x - lastPlayheadX.current) >= 0.25) {
-        playhead.current.style.transform = `translate3d(${x}px, 0, 0)`
-        lastPlayheadX.current = x
-      }
-      if (playheadHitZone.current && Math.abs(x - lastPlayheadHitZoneX.current) >= 0.25) {
-        playheadHitZone.current.style.transform = `translate3d(${x}px, 0, 0)`
-        lastPlayheadHitZoneX.current = x
-      }
-      raf = requestAnimationFrame(updatePlayhead)
-    }
-    raf = requestAnimationFrame(updatePlayhead)
-    return () => cancelAnimationFrame(raf)
-  }, [duration, getCurrentTimeSec, isPlaying, contentWidth, zoom])
 
   useEffect(() => {
     const ctx = overviewCanvas.current?.getContext('2d')
@@ -350,7 +347,7 @@ export function WaveformTrack({
     }
     if (event.button !== 0) return
     const playheadClientX = event.currentTarget.getBoundingClientRect().left + event.currentTarget.clientLeft +
-      timeToX(isPlaying ? getCurrentTimeSec() : liveCurrent.current) - scrollLeft
+      timeToX(isPlaying ? engine?.getCurrentTimeSec() ?? liveCurrent.current : liveCurrent.current) - scrollLeft
     if (Math.abs(event.clientX - playheadClientX) <= 10) {
       event.preventDefault()
       scrubbing.current = true
@@ -458,7 +455,7 @@ export function WaveformTrack({
     event.preventDefault()
     const playheadClientX = track.current
       ? track.current.getBoundingClientRect().left + track.current.clientLeft +
-        timeToX(isPlaying ? getCurrentTimeSec() : liveCurrent.current) - scrollLeft
+        timeToX(isPlaying ? engine?.getCurrentTimeSec() ?? liveCurrent.current : liveCurrent.current) - scrollLeft
       : Number.POSITIVE_INFINITY
     if (Math.abs(event.clientX - playheadClientX) <= 10) event.stopPropagation()
     scrubbing.current = true
@@ -650,8 +647,9 @@ export function WaveformTrack({
               color: span.color,
             }} />)}
         </div>
-        <div ref={playhead} className="playhead" style={{ transform: `translate3d(${timeToX(current)}px, 0, 0)` }}><i /></div>
-        <div ref={playheadHitZone} className="playhead-hit-zone" style={{ transform: `translate3d(${timeToX(current)}px, 0, 0)` }}
+        <div ref={playheadRef} className="playhead-wrapper" style={{ left: 0 }}>
+          <div className="playhead" style={{ left: 0 }}><i /></div>
+          <div className="playhead-hit-zone" style={{ left: 0 }}
           onPointerDown={event => {
             if (event.button !== 0) return
             event.preventDefault()
@@ -663,6 +661,7 @@ export function WaveformTrack({
           onPointerMove={event => { if (scrubbing.current) seekFromRuler(event.clientX) }}
           onPointerUp={event => { event.stopPropagation(); scrubbing.current = false }}
           onPointerCancel={() => { scrubbing.current = false }} />
+        </div>
       </div>
       {loadStatus.loadPhase === 'decoding' && <div className="waveform-loading" role="status">
         <span className="waveform-spinner" aria-hidden="true" />

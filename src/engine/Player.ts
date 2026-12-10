@@ -85,17 +85,27 @@ export class Player {
 
   update(keys: Set<string>, platforms: PlatformSurface[] = []): JumpSound | null {
     if (this.dead) {
-      for (const p of this.particles) { p.x += p.vx; p.y += p.vy; p.vy += 0.18; p.life-- }
-      this.particles = this.particles.filter(p => p.life > 0)
+      let particleWrite = 0
+      for (const particle of this.particles) {
+        particle.x += particle.vx
+        particle.y += particle.vy
+        particle.vy += 0.18
+        particle.life--
+        if (particle.life > 0) this.particles[particleWrite++] = particle
+      }
+      this.particles.length = particleWrite
       return null
     }
     if (this.graceTicks > 0) this.graceTicks--
+    let projectileWrite = 0
     for (const bullet of this.projectiles) {
       bullet.x += bullet.vx
       bullet.life--
+      if (bullet.life > 0 && bullet.x >= 0 && bullet.x <= 800 && bullet.y >= 0 && bullet.y <= 608) {
+        this.projectiles[projectileWrite++] = bullet
+      }
     }
-    this.projectiles = this.projectiles.filter(bullet =>
-      bullet.life > 0 && bullet.x >= 0 && bullet.x <= 800 && bullet.y >= 0 && bullet.y <= 608)
+    this.projectiles.length = projectileWrite
 
     let carriedDy = 0
     if (this.standingPlatformId) {

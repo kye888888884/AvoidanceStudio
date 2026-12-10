@@ -7,6 +7,7 @@ import { BulletPool } from './BulletPool'
 import { CameraFX } from './CameraFX'
 import { EmitterManager } from './EmitterManager'
 import { PlatformManager } from './PlatformManager'
+import type { PlatformSurface } from './PlatformManager'
 import { Player } from './Player'
 import type { JumpSound } from './Player'
 import { Renderer } from './Renderer'
@@ -23,6 +24,7 @@ export interface EngineLoopRange {
   startSec: number
   endSec: number
 }
+export type EngineFrameListener = (timeSec: number, activeBulletCount: number) => void
 interface EngineSnapshot {
   tick: number
   markerIndex: number
@@ -41,6 +43,7 @@ interface EngineSnapshot {
 }
 const number = (value: unknown, fallback: number, min = -10000, max = 10000) =>
   typeof value === 'number' && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback
+const EMPTY_KEYS = new Set<string>()
 
 export class AvoidanceEngine {
   private player = new Player()
@@ -58,7 +61,7 @@ export class AvoidanceEngine {
   private frame = 0
   private accumulator = 0
   private lastClock = 0
-  private raf = 0
+  private rafId: number | null = null
   private lastReport = 0
   private running = false
   private deadReported = false
@@ -69,9 +72,11 @@ export class AvoidanceEngine {
   private bossY = 130
   private legacyActorSequence = 0
   private readonly snapshots = new Map<number, EngineSnapshot>()
-  private bakeTimer: ReturnType<typeof setTimeout> | null = null
-  private bakeState: EngineSnapshot | null = null
-  private bakeGeneration = 0
+  private readonly frameListeners = new Set<EngineFrameListener>()
+  private readonly actorPlatformSurfaces: PlatformSurface[] = []
+  private readonly blockSurfaces: PlatformSurface[] = []
+  private readonly blockSurfaceIds: string[] = []
+  private readonly playerSurfaces: PlatformSurface[] = []
   private bakeHorizonTick = 120 * 50
   private clock: () => number
   invincible = false
@@ -79,8 +84,20 @@ export class AvoidanceEngine {
   showHitboxes = false
   onSfx: (sound: JumpSound | 'shoot') => void = () => {}
   onFrame: (frame: number, markerIndex: number, bulletCount: number, dead: boolean) => void = () => {}
+  onRenderFrame: (frame: number, timeSec: number) => void = () => {}
   onError: (message: string) => void = message => console.error(message)
   onSnapshotProgress: (progress: number) => void = () => {}
+
+  subscribeFrame(fn: EngineFrameListener) {
+    this.frameListeners.add(fn)
+    return () => this.frameListeners.delete(fn)
+  }
+
+  private notifyFrameListeners() {
+    const timeSec = this.getCurrentTimeSec()
+    const activeBulletCount = this.getActiveBulletCount()
+    for (const listener of this.frameListeners) listener(timeSec, activeBulletCount)
+  }
 
   constructor(canvas: HTMLCanvasElement, project: TimelineProject, clock: () => number) {
     this.project = project
@@ -98,21 +115,32 @@ export class AvoidanceEngine {
     this.pool.onFull = () => this.onError('탄막 풀이 가득 찼습니다 (최대 6,000개). 추가 탄막을 생성할 수 없습니다.')
     this.seek(0)
     this.loop = this.loop.bind(this)
-    this.raf = requestAnimationFrame(this.loop)
   }
 
   setKey(code: string, down: boolean) { if (down) this.keys.add(code); else this.keys.delete(code) }
   clearKeys() { this.keys.clear() }
   setRunning(running: boolean) {
+    if (!running && this.rafId !== null) {
+      cancelAnimationFrame(this.rafId)
+      this.rafId = null
+    }
     this.running = running
     this.lastClock = this.clock()
     this.accumulator = 0
-    if (running) this.stopBaking()
-    else this.scheduleBake()
+    if (running) {
+      this.startLoop()
+    } else {
+      if (this.player.dead && this.player.particles.length) {
+        this.startLoop()
+      } else {
+        this.draw()
+        this.report()
+      }
+      this.notifyFrameListeners()
+    }
   }
   setBakeHorizonSec(seconds: number) {
     this.bakeHorizonTick = Math.max(0, Math.round(seconds * 50))
-    this.scheduleBake()
   }
   setLoopRange(range: EngineLoopRange | null) {
     this.loopRange = range && range.endSec > range.startSec ? range : null
@@ -184,6 +212,13 @@ export class AvoidanceEngine {
   getSpriteMasks() { return this.sprites.getMasks() }
   getCurrentTimeSec() { return this.frame / 50 }
   getCurrentFrame() { return this.frame }
+  getActiveBulletCount() {
+    let actorBullets = 0
+    for (const actor of this.actorWorld.actors.values()) {
+      if (actor.alive && !actor.isPlatform && actor.kind !== 'platform' && !actor.legacyMirror) actorBullets++
+    }
+    return this.pool.count + actorBullets
+  }
   isPlayerDead() { return this.player.dead }
   revivePlayerInPlace(graceTicks = 50) {
     this.player.reviveInPlace(graceTicks)
@@ -202,40 +237,6 @@ export class AvoidanceEngine {
     for (const snapshotTick of this.snapshots.keys()) {
       if (snapshotTick >= tick) this.snapshots.delete(snapshotTick)
     }
-    this.bakeGeneration++
-    this.bakeState = null
-    this.stopBaking()
-  }
-
-  private stopBaking() {
-    this.bakeGeneration++
-    if (this.bakeTimer) clearTimeout(this.bakeTimer)
-    this.bakeTimer = null
-    this.bakeState = null
-  }
-
-  private scheduleBake() {
-    if (this.running || this.bakeTimer || !this.snapshotSafe() || this.frame >= this.bakeHorizonTick) return
-    const generation = this.bakeGeneration
-    this.bakeTimer = setTimeout(() => {
-      this.bakeTimer = null
-      if (this.running || generation !== this.bakeGeneration || !this.snapshotSafe()) return
-      const liveState = this.captureSnapshot()
-      this.bakeState ??= liveState
-      this.restoreSnapshot(this.bakeState)
-      const start = performance.now()
-      while (this.frame < this.bakeHorizonTick && performance.now() - start < 6) {
-        this.tick(true)
-        if (!this.snapshotSafe()) {
-          this.bakeState = null
-          break
-        }
-      }
-      if (this.frame % 100 === 0) this.storeSnapshot()
-      if (this.bakeState !== null) this.bakeState = this.captureSnapshot()
-      this.restoreSnapshot(liveState)
-      if (this.frame < this.bakeHorizonTick && generation === this.bakeGeneration) this.scheduleBake()
-    }, 16)
   }
 
   seek(time: number) {
@@ -282,10 +283,11 @@ export class AvoidanceEngine {
     this.lastClock = this.clock()
     this.report()
     this.draw()
+    this.notifyFrameListeners()
   }
 
-  private snapshotSafe() {
-    return true
+  reset() {
+    this.seek(0)
   }
 
   private captureSnapshot(): EngineSnapshot {
@@ -312,7 +314,7 @@ export class AvoidanceEngine {
   }
 
   private storeSnapshot() {
-    if (this.frame % 100 !== 0 || !this.snapshotSafe()) return
+    if (this.frame % 100 !== 0) return
     if (this.snapshots.has(this.frame)) return
     this.snapshots.set(this.frame, this.captureSnapshot())
     while (this.snapshots.size > 30) {
@@ -408,12 +410,31 @@ export class AvoidanceEngine {
     const protectedPlayer = this.invincible || simulating || this.player.graceTicks > 0
     this.actorWorld.step50fps(this.player, protectedPlayer)
     const blocks = activeBlockSegment?.blocks ?? []
-    const blockSurfaces = blocks.map(block => ({
-      id: `block:${block.id}`, x: block.x, y: block.y, previousY: block.y,
-      width: block.w, height: block.h, dx: 0, dy: 0, active: true, alpha: 1, color: '#607d8b',
-    }))
-    const surfaces = [...this.platforms.getSurfaces(), ...this.actorWorld.getPlatformSurfaces(), ...blockSurfaces]
-    const jumpSound = this.player.update(simulating ? new Set<string>() : this.keys, surfaces)
+    for (let index = 0; index < blocks.length; index++) {
+      const block = blocks[index]
+      const surface = this.blockSurfaces[index] ?? (this.blockSurfaces[index] = {
+        id: '', x: 0, y: 0, previousY: 0, width: 0, height: 0,
+        dx: 0, dy: 0, active: true, alpha: 1, color: '#607d8b',
+      })
+      if (this.blockSurfaceIds[index] !== block.id) {
+        this.blockSurfaceIds[index] = block.id
+        surface.id = `block:${block.id}`
+      }
+      surface.x = block.x
+      surface.y = block.y
+      surface.previousY = block.y
+      surface.width = block.w
+      surface.height = block.h
+    }
+    this.blockSurfaces.length = blocks.length
+    this.blockSurfaceIds.length = blocks.length
+    const surfaces = this.playerSurfaces
+    surfaces.length = 0
+    for (const surface of this.platforms.getSurfaces()) surfaces.push(surface)
+    this.actorWorld.getPlatformSurfaces(this.actorPlatformSurfaces)
+    for (const surface of this.actorPlatformSurfaces) surfaces.push(surface)
+    for (const surface of this.blockSurfaces) surfaces.push(surface)
+    const jumpSound = this.player.update(simulating ? EMPTY_KEYS : this.keys, surfaces)
     if (!simulating && jumpSound) this.onSfx(jumpSound)
     this.emitters.update(this.player, this.pool)
     this.pool.update(this.player, protectedPlayer, this.sprites)
@@ -649,7 +670,17 @@ export class AvoidanceEngine {
     }
   }
 
+  private startLoop() {
+    if (this.rafId !== null) return
+    this.scheduleNextFrame()
+  }
+
+  private scheduleNextFrame() {
+    this.rafId = requestAnimationFrame(this.loop)
+  }
+
   private loop(now: number) {
+    this.rafId = null
     if (this.running) {
       const clock = this.clock()
       this.accumulator += Math.max(0, clock - this.lastClock) * 1000
@@ -666,10 +697,14 @@ export class AvoidanceEngine {
       this.player.update(new Set())
     }
     this.draw()
+    this.onRenderFrame(this.frame, this.frame / 50)
+    this.notifyFrameListeners()
     if (now - this.lastReport > 50 || (this.player.dead && !this.deadReported)) {
       this.lastReport = now; this.report()
     }
-    this.raf = requestAnimationFrame(this.loop)
+    if (this.running || (this.player.dead && this.player.particles.length)) {
+      if (this.rafId === null) this.scheduleNextFrame()
+    }
   }
 
   private report() {
@@ -695,5 +730,10 @@ export class AvoidanceEngine {
       this.project.blockSegments?.find(segment => timeSec === segment.endSec)
   }
 
-  dispose() { cancelAnimationFrame(this.raf) }
+  dispose() {
+    if (this.rafId !== null) cancelAnimationFrame(this.rafId)
+    this.rafId = null
+    this.running = false
+    this.frameListeners.clear()
+  }
 }

@@ -14,7 +14,9 @@ import type { TilesetRegistry } from './TilesetRegistry'
 export class Renderer {
   private readonly ctx: CanvasRenderingContext2D
   private readonly sprites: SpriteManager
-  private blockLayers = new WeakMap<PlacedBlock[], { canvas: HTMLCanvasElement; tilesetRevision: number }>()
+  private blockCanvas: HTMLCanvasElement | null = null
+  private cachedBlocks: PlacedBlock[] | null = null
+  private cachedTilesetRevision = -1
 
   constructor(
     ctx: CanvasRenderingContext2D,
@@ -25,7 +27,8 @@ export class Renderer {
   }
 
   clearBlockCache() {
-    this.blockLayers = new WeakMap()
+    this.cachedBlocks = null
+    this.cachedTilesetRevision = -1
   }
 
   draw(
@@ -103,22 +106,24 @@ export class Renderer {
   }
 
   private drawBlocks(ctx: CanvasRenderingContext2D, blocks: PlacedBlock[], tilesets: TilesetRegistry) {
-    let cached = this.blockLayers.get(blocks)
     const revision = tilesets.getRevision()
-    if (!cached || cached.tilesetRevision !== revision) {
-      const canvas = document.createElement('canvas')
-      canvas.width = 800
-      canvas.height = 608
-      const layerContext = canvas.getContext('2d')
+    if (!this.blockCanvas) {
+      this.blockCanvas = document.createElement('canvas')
+      this.blockCanvas.width = 800
+      this.blockCanvas.height = 608
+    }
+    if (this.cachedBlocks !== blocks || this.cachedTilesetRevision !== revision) {
+      const layerContext = this.blockCanvas.getContext('2d')
       if (!layerContext) {
         for (const block of blocks) tilesets.draw(ctx, block)
         return
       }
+      layerContext.clearRect(0, 0, 800, 608)
       for (const block of blocks) tilesets.draw(layerContext, block)
-      cached = { canvas, tilesetRevision: revision }
-      this.blockLayers.set(blocks, cached)
+      this.cachedBlocks = blocks
+      this.cachedTilesetRevision = revision
     }
-    ctx.drawImage(cached.canvas, 0, 0)
+    ctx.drawImage(this.blockCanvas, 0, 0)
   }
 
   private drawBackground(backgrounds: BackgroundManager, frame: number, bpm: number) {

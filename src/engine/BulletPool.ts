@@ -1,4 +1,5 @@
 import type { Player } from './Player'
+import { setSpriteTransform } from './SpriteManager'
 import type { PreparedCompositeSprite, SpriteManager } from './SpriteManager'
 import type { BulletBehaviorStep, SpriteMaskConfig } from '../types/timeline'
 import type { TimelineEventParams } from '../types/timeline'
@@ -22,6 +23,7 @@ interface Bullet {
   friction: number
   angle: number
   active: boolean
+  keepAliveOffscreen: boolean
   sprite: BulletSpriteType
   bulletClass: string
   emitterId?: string
@@ -69,6 +71,7 @@ interface BulletOptions {
   sprite?: BulletSpriteType
   bulletClass?: string
   emitterId?: string
+  keepAliveOffscreen?: boolean
   scale?: number
   rotation?: number
   accel?: number
@@ -104,69 +107,105 @@ type Point = { x: number; y: number }
 type Box = { left: number; right: number; top: number; bottom: number }
 
 function polygonIntersects(a: Point[], b: Point[]) {
-  for (const polygon of [a, b]) {
+  for (let polygonIndex = 0; polygonIndex < 2; polygonIndex++) {
+    const polygon = polygonIndex === 0 ? a : b
     for (let i = 0; i < polygon.length; i++) {
+      const current = polygon[i]
       const next = polygon[(i + 1) % polygon.length]
-      const axis = { x: -(next.y - polygon[i].y), y: next.x - polygon[i].x }
-      const project = (points: Point[]) => points.map(point => point.x * axis.x + point.y * axis.y)
-      const pa = project(a), pb = project(b)
-      if (Math.max(...pa) < Math.min(...pb) || Math.max(...pb) < Math.min(...pa)) return false
+      const axisX = current.y - next.y
+      const axisY = next.x - current.x
+      let aMin = Infinity, aMax = -Infinity, bMin = Infinity, bMax = -Infinity
+      for (const point of a) {
+        const projection = point.x * axisX + point.y * axisY
+        aMin = Math.min(aMin, projection)
+        aMax = Math.max(aMax, projection)
+      }
+      for (const point of b) {
+        const projection = point.x * axisX + point.y * axisY
+        bMin = Math.min(bMin, projection)
+        bMax = Math.max(bMax, projection)
+      }
+      if (aMax < bMin || bMax < aMin) return false
     }
   }
   return true
-}
-
-function pointInPolygon(point: Point, polygon: Point[]) {
-  let inside = false
-  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-    const a = polygon[i], b = polygon[j]
-    if ((a.y > point.y) !== (b.y > point.y) &&
-        point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x) inside = !inside
-  }
-  return inside
 }
 
 function ellipseIntersectsPolygon(polygon: Point[], left: number, right: number, top: number, bottom: number) {
   const rx = (right - left) / 2, ry = (bottom - top) / 2
   if (rx <= 0 || ry <= 0) return false
   const centerX = (left + right) / 2, centerY = (top + bottom) / 2
-  const normalized = polygon.map(point => ({ x: (point.x - centerX) / rx, y: (point.y - centerY) / ry }))
-  const origin = { x: 0, y: 0 }
-  if (pointInPolygon(origin, normalized)) return true
-  for (let i = 0; i < normalized.length; i++) {
-    const a = normalized[i], b = normalized[(i + 1) % normalized.length]
-    const dx = b.x - a.x, dy = b.y - a.y
-    const t = Math.max(0, Math.min(1, -(a.x * dx + a.y * dy) / (dx * dx + dy * dy || 1)))
-    if ((a.x + t * dx) ** 2 + (a.y + t * dy) ** 2 <= 1) return true
+  let inside = false
+  let previousX = (polygon[polygon.length - 1].x - centerX) / rx
+  let previousY = (polygon[polygon.length - 1].y - centerY) / ry
+  for (let i = 0; i < polygon.length; i++) {
+    const currentX = (polygon[i].x - centerX) / rx
+    const currentY = (polygon[i].y - centerY) / ry
+    if ((currentY > 0) !== (previousY > 0) &&
+        0 < (previousX - currentX) * (0 - currentY) / (previousY - currentY) + currentX) inside = !inside
+    previousX = currentX
+    previousY = currentY
+  }
+  if (inside) return true
+  for (let i = 0; i < polygon.length; i++) {
+    const aX = (polygon[i].x - centerX) / rx
+    const aY = (polygon[i].y - centerY) / ry
+    const next = polygon[(i + 1) % polygon.length]
+    const dx = (next.x - centerX) / rx - aX
+    const dy = (next.y - centerY) / ry - aY
+    const t = Math.max(0, Math.min(1, -(aX * dx + aY * dy) / (dx * dx + dy * dy || 1)))
+    if ((aX + t * dx) ** 2 + (aY + t * dy) ** 2 <= 1) return true
   }
   return false
 }
 
-function maskIntersectsBox(box: Box, x: number, y: number, rotation: number, scale: number, mask: SpriteMaskConfig) {
+function setLocalPoint(target: Point, x: number, y: number, originX: number, originY: number,
+  cosine: number, sine: number, scale: number, maskOriginX: number, maskOriginY: number) {
+  const dx = x - originX, dy = y - originY
+  target.x = (dx * cosine + dy * sine) / scale + maskOriginX
+  target.y = (-dx * sine + dy * cosine) / scale + maskOriginY
+}
+
+function maskIntersectsBox(box: Box, x: number, y: number, rotation: number, scale: number,
+  mask: SpriteMaskConfig, playerPolygon: Point[], bulletPolygon: Point[]) {
   const cosine = Math.cos(rotation), sine = Math.sin(rotation)
-  const toLocal = (point: Point): Point => {
-    const dx = point.x - x, dy = point.y - y
-    return {
-      x: (dx * cosine + dy * sine) / scale + mask.originX,
-      y: (-dx * sine + dy * cosine) / scale + mask.originY,
-    }
-  }
-  const playerPolygon = [
-    toLocal({ x: box.left, y: box.top }),
-    toLocal({ x: box.right, y: box.top }),
-    toLocal({ x: box.right, y: box.bottom }),
-    toLocal({ x: box.left, y: box.bottom }),
-  ]
+  setLocalPoint(playerPolygon[0], box.left, box.top, x, y, cosine, sine, scale, mask.originX, mask.originY)
+  setLocalPoint(playerPolygon[1], box.right, box.top, x, y, cosine, sine, scale, mask.originX, mask.originY)
+  setLocalPoint(playerPolygon[2], box.right, box.bottom, x, y, cosine, sine, scale, mask.originX, mask.originY)
+  setLocalPoint(playerPolygon[3], box.left, box.bottom, x, y, cosine, sine, scale, mask.originX, mask.originY)
   const left = mask.bboxLeft, right = mask.bboxRight, top = mask.bboxTop, bottom = mask.bboxBottom
   if (mask.shape === 'ellipse') return ellipseIntersectsPolygon(playerPolygon, left, right, top, bottom)
-  const bulletPolygon = mask.shape === 'diamond'
-    ? [{ x: (left + right) / 2, y: top }, { x: right, y: (top + bottom) / 2 }, { x: (left + right) / 2, y: bottom }, { x: left, y: (top + bottom) / 2 }]
-    : [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }]
+  if (mask.shape === 'diamond') {
+    bulletPolygon[0].x = (left + right) / 2; bulletPolygon[0].y = top
+    bulletPolygon[1].x = right; bulletPolygon[1].y = (top + bottom) / 2
+    bulletPolygon[2].x = (left + right) / 2; bulletPolygon[2].y = bottom
+    bulletPolygon[3].x = left; bulletPolygon[3].y = (top + bottom) / 2
+  } else {
+    bulletPolygon[0].x = left; bulletPolygon[0].y = top
+    bulletPolygon[1].x = right; bulletPolygon[1].y = top
+    bulletPolygon[2].x = right; bulletPolygon[2].y = bottom
+    bulletPolygon[3].x = left; bulletPolygon[3].y = bottom
+  }
   return polygonIntersects(playerPolygon, bulletPolygon)
 }
 
 export class BulletPool {
   private activeBullets = new Set<Bullet>()
+  private readonly updateBullets: Bullet[] = []
+  private readonly collisionPlayerPolygon: Point[] = Array.from({ length: 4 }, () => ({ x: 0, y: 0 }))
+  private readonly collisionBulletPolygon: Point[] = Array.from({ length: 4 }, () => ({ x: 0, y: 0 }))
+  private currentBullet: Bullet | null = null
+  private legacyOrbitThisTick = false
+  private readonly applyCurrentBehaviorStep = (step: BulletBehaviorStep) => {
+    if (this.currentBullet) this.applyBehaviorStep(this.currentBullet, step)
+  }
+  private readonly getCurrentMovementMode = () => {
+    const bullet = this.currentBullet
+    this.legacyOrbitThisTick = Boolean(bullet && bullet.orbitRadius !== undefined &&
+      bullet.orbitCenterX !== undefined && bullet.orbitCenterY !== undefined &&
+      bullet.radialSpeed === 0 && bullet.angularSpeed === 0)
+    return this.legacyOrbitThisTick ? 'linear' as const : 'bullet' as const
+  }
   private readonly spriteMaterials = new WeakMap<Bullet, {
     sprite: BulletSpriteType
     tint: string
@@ -174,7 +213,8 @@ export class BulletPool {
   }>()
   private bullets: Bullet[] = Array.from({ length: 6000 }, () => ({
     x: 0, y: 0, baseX: 0, baseY: 0, vx: 0, vy: 0, hspeed: 0, vspeed: 0, speed: 0, direction: 270,
-    gravity: 0, gravityDirection: 270, friction: 0, angle: 0, active: false, sprite: 'cherry', bulletClass: 'default',
+    gravity: 0, gravityDirection: 270, friction: 0, angle: 0, active: false, keepAliveOffscreen: false,
+    sprite: 'cherry', bulletClass: 'default',
     scale: 1, rotation: 0, accel: 0, curve: 0, tint: '#ffffff', age: 0,
     waveAmp: 0, waveFreq: 0, wavePhase: 0, waveOffset: 0, bounceCount: 0, orbitAngularSpeed: 0,
     orbitAngle: 0, splitAfterTicks: 0, splitCount: 0, splitSpeed: 0, splitSprite: 'cherry', frozen: false,
@@ -249,6 +289,7 @@ export class BulletPool {
     b.vx = options.hspeed ?? directed.vx
     b.vy = options.vspeed ?? directed.vy
     b.active = true
+    b.keepAliveOffscreen = options.keepAliveOffscreen === true
     b.baseX = x
     b.baseY = y
     b.angle = angle
@@ -369,24 +410,38 @@ export class BulletPool {
   }
 
   update(player: Player, invincible: boolean, sprites?: SpriteManager) {
-    for (const particle of this.despawnParticles) {
+    for (let index = 0; index < this.despawnParticles.length; index++) {
+      const particle = this.despawnParticles[index]
       particle.x += particle.vx
       particle.y += particle.vy
       particle.life--
     }
-    this.despawnParticles = this.despawnParticles.filter(particle => particle.life > 0)
+    let particleWrite = 0
+    for (let index = 0; index < this.despawnParticles.length; index++) {
+      const particle = this.despawnParticles[index]
+      if (particle.life > 0) this.despawnParticles[particleWrite++] = particle
+    }
+    this.despawnParticles.length = particleWrite
     const playerBox = sprites ? player.getCollisionBox(sprites) : {
       left: player.x - 5.5, right: player.x + 5.5, top: player.y, bottom: player.y + 21,
     }
     const playerRadius = Math.hypot((playerBox.right - playerBox.left) / 2, (playerBox.bottom - playerBox.top) / 2)
-    for (const b of [...this.activeBullets]) {
+    let bulletCount = 0
+    for (const bullet of this.activeBullets) this.updateBullets[bulletCount++] = bullet
+    this.updateBullets.length = bulletCount
+    for (let bulletIndex = 0; bulletIndex < bulletCount; bulletIndex++) {
+      const b = this.updateBullets[bulletIndex]
+      if (this.isOutsideHardKillZone(b)) {
+        b.active = false
+        this.activeBullets.delete(b)
+        this.count--
+        continue
+      }
       if (b.frozen) continue
-      let legacyOrbit = false
-      stepMotion50fps(b, b.age, step => this.applyBehaviorStep(b, step), () => {
-        legacyOrbit = b.orbitRadius !== undefined && b.orbitCenterX !== undefined &&
-          b.orbitCenterY !== undefined && b.radialSpeed === 0 && b.angularSpeed === 0
-        return legacyOrbit ? 'linear' : 'bullet'
-      })
+      this.currentBullet = b
+      this.legacyOrbitThisTick = false
+      stepMotion50fps(b, b.age, this.applyCurrentBehaviorStep, this.getCurrentMovementMode)
+      const legacyOrbit = this.legacyOrbitThisTick
       if (b.accel || b.curve || b.gravity || b.friction) {
         b.angle = Math.atan2(b.vy, b.vx)
         b.rotation = b.angle + Math.PI / 2
@@ -413,6 +468,12 @@ export class BulletPool {
         b.angle = b.orbitAngle + Math.PI / 2
         b.rotation = b.angle + Math.PI / 2
       }
+      if (this.isOutsideHardKillZone(b)) {
+        b.active = false
+        this.activeBullets.delete(b)
+        this.count--
+        continue
+      }
       if (b.bounceCount > 0) {
         let bounced = false
         if (b.x < 0 || b.x > 800) {
@@ -433,6 +494,7 @@ export class BulletPool {
       } else if (!b.bounceCount && b.orbitRadius === undefined && b.radialSpeed === 0 &&
           b.angularSpeed === 0 && b.waveAmp === 0 && b.splitAfterTicks === 0 &&
           b.behaviorSteps.length === 0 &&
+          !b.keepAliveOffscreen &&
           (b.x < -140 || b.x > 940 || b.y < -140 || b.y > 748)) {
         b.active = false; this.activeBullets.delete(b); this.count--; continue
       }
@@ -453,7 +515,8 @@ export class BulletPool {
         if ((b.x - (playerBox.left + playerBox.right) / 2) ** 2 +
             (b.y - (playerBox.top + playerBox.bottom) / 2) ** 2 > radius ** 2) continue
         let hit: boolean
-        if (mask) hit = maskIntersectsBox(playerBox, b.x, b.y, b.rotation, b.scale, mask)
+        if (mask) hit = maskIntersectsBox(playerBox, b.x, b.y, b.rotation, b.scale, mask,
+          this.collisionPlayerPolygon, this.collisionBulletPolygon)
         else {
           const nearestX = Math.max(playerBox.left, Math.min(b.x, playerBox.right))
           const nearestY = Math.max(playerBox.top, Math.min(b.y, playerBox.bottom))
@@ -462,7 +525,9 @@ export class BulletPool {
         if (hit) player.kill()
       }
     }
-    for (const laser of this.lasers) {
+    let laserWrite = 0
+    for (let index = 0; index < this.lasers.length; index++) {
+      const laser = this.lasers[index]
       laser.age++
       if (laser.age > 20 && laser.age <= 20 + laser.duration && !invincible && !player.dead) {
         const dx = (playerBox.left + playerBox.right) / 2 - laser.x
@@ -473,15 +538,26 @@ export class BulletPool {
           Math.abs(Math.cos(laser.angle)) * (playerBox.bottom - playerBox.top)) / 2
         if (along >= 0 && across < laser.width / 2 + projectedHalfWidth) player.kill()
       }
+      if (laser.age <= 20 + laser.duration) this.lasers[laserWrite++] = laser
     }
-    this.lasers = this.lasers.filter(l => l.age <= 20 + l.duration)
+    this.lasers.length = laserWrite
+    this.currentBullet = null
+    this.updateBullets.length = 0
   }
 
   draw(ctx: CanvasRenderingContext2D, hitboxes: boolean, sprites: SpriteManager, frame: number) {
+    const baseTransform = ctx.getTransform()
+    const view = this.visibleWorldBounds(ctx, baseTransform)
     for (const b of this.activeBullets) {
+      if (view) {
+        const cachedMaterial = this.spriteMaterials.get(b)?.material
+        const size = cachedMaterial ? Math.max(cachedMaterial.width, cachedMaterial.height) : this.baseRadius(b.sprite) * 2
+        const reach = size * Math.abs(b.scale) + 32
+        if (b.x < view.left - reach || b.x > view.right + reach || b.y < view.top - reach || b.y > view.bottom + reach) continue
+      }
       const animationFrame = Math.floor(frame * 6 / 50)
       if (b.sprite === 'orb' || b.sprite === 'needle' || b.sprite === 'star' || b.sprite === 'block') {
-        this.drawVectorBullet(ctx, b, frame)
+        this.drawVectorBullet(ctx, b, frame, baseTransform)
       } else if (b.sprite === 'none') {
         continue
       } else {
@@ -502,10 +578,12 @@ export class BulletPool {
             }
           }
           drawn = cached
-            ? sprites.drawPreparedComposite(ctx, cached.material, b.x, b.y, animationFrame, options)
+            ? sprites.drawPreparedComposite(ctx, cached.material, b.x, b.y, animationFrame, options, baseTransform)
             : sprites.drawSprite(ctx, b.sprite, b.x, b.y, animationFrame, options)
+          if (!cached) ctx.setTransform(baseTransform)
         } else {
           drawn = sprites.drawSprite(ctx, b.sprite, b.x, b.y, animationFrame, options)
+          ctx.setTransform(baseTransform)
         }
         if (!drawn) {
           ctx.save()
@@ -578,11 +656,30 @@ export class BulletPool {
     }
   }
 
+  private visibleWorldBounds(ctx: CanvasRenderingContext2D, base: DOMMatrixReadOnly) {
+    if (!Number.isFinite(base.a * base.d - base.b * base.c) || Math.abs(base.a * base.d - base.b * base.c) < 1e-9) return null
+    const inverse = base.inverse()
+    const { width, height } = ctx.canvas
+    const corners = [[0, 0], [width, 0], [0, height], [width, height]]
+      .map(([x, y]) => inverse.transformPoint({ x, y }))
+    return {
+      left: Math.min(...corners.map(p => p.x)),
+      right: Math.max(...corners.map(p => p.x)),
+      top: Math.min(...corners.map(p => p.y)),
+      bottom: Math.max(...corners.map(p => p.y)),
+    }
+  }
+
   private baseRadius(sprite: BulletSpriteType) {
     if (sprite === 'orb') return 12
     if (sprite === 'needle') return 11
     if (sprite === 'star' || sprite === 'block') return 9
     return sprite === 'bullet' ? 5 : 6
+  }
+
+  private isOutsideHardKillZone(bullet: Bullet) {
+    return !bullet.keepAliveOffscreen &&
+      (bullet.x < -400 || bullet.x > 1200 || bullet.y < -400 || bullet.y > 1008)
   }
 
   private split(bullet: Bullet) {
@@ -648,13 +745,20 @@ export class BulletPool {
     this.syncMotion(bullet)
   }
 
-  private drawVectorBullet(ctx: CanvasRenderingContext2D, bullet: Bullet, frame: number) {
+  private drawVectorBullet(ctx: CanvasRenderingContext2D, bullet: Bullet, frame: number, baseTransform: DOMMatrixReadOnly) {
     const color = bullet.tint
     const radius = this.baseRadius(bullet.sprite)
-    ctx.save()
-    ctx.translate(bullet.x, bullet.y)
-    ctx.rotate(bullet.sprite === 'star' ? bullet.rotation + frame * 0.045 : bullet.angle)
-    ctx.scale(bullet.scale, bullet.scale)
+    const previousAlpha = ctx.globalAlpha
+    const previousShadowColor = ctx.shadowColor
+    const previousShadowBlur = ctx.shadowBlur
+    const previousFillStyle = ctx.fillStyle
+    const previousStrokeStyle = ctx.strokeStyle
+    const previousLineWidth = ctx.lineWidth
+    setSpriteTransform(
+      ctx, baseTransform, bullet.x, bullet.y,
+      bullet.sprite === 'star' ? bullet.rotation + frame * 0.045 : bullet.angle,
+      bullet.scale, bullet.scale,
+    )
     ctx.shadowColor = color
     ctx.shadowBlur = bullet.sprite === 'orb' ? 18 : 8
     ctx.fillStyle = color
@@ -688,6 +792,12 @@ export class BulletPool {
       ctx.fillRect(-radius * 0.78, -radius * 0.78, radius * 1.56, radius * 1.56)
       ctx.strokeRect(-radius * 0.78, -radius * 0.78, radius * 1.56, radius * 1.56)
     }
-    ctx.restore()
+    ctx.setTransform(baseTransform)
+    ctx.globalAlpha = previousAlpha
+    ctx.shadowColor = previousShadowColor
+    ctx.shadowBlur = previousShadowBlur
+    ctx.fillStyle = previousFillStyle
+    ctx.strokeStyle = previousStrokeStyle
+    ctx.lineWidth = previousLineWidth
   }
 }

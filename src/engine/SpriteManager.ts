@@ -97,6 +97,21 @@ function loadImage(url: string): Promise<HTMLImageElement> {
   })
 }
 
+export function setSpriteTransform(
+  ctx: CanvasRenderingContext2D,
+  base: DOMMatrixReadOnly,
+  x: number,
+  y: number,
+  rotation: number,
+  scaleX: number,
+  scaleY: number,
+) {
+  ctx.setTransform(base)
+  ctx.translate(x, y)
+  ctx.rotate(rotation)
+  ctx.scale(scaleX, scaleY)
+}
+
 export class SpriteManager {
   private readonly sprites = new Map<SpriteKey, SpriteSheet>()
   private readonly masks = new Map<SpriteKey, SpriteMaskConfig>()
@@ -378,20 +393,47 @@ export class SpriteManager {
     y: number,
     frameIndex: number,
     options: SpriteDrawOptions = {},
+    baseTransform: DOMMatrixReadOnly = ctx.getTransform(),
   ) {
+    const frames = material.frames
     const frame = Number.isFinite(frameIndex)
-      ? ((Math.floor(frameIndex) % material.frames.length) + material.frames.length) % material.frames.length
+      ? ((Math.floor(frameIndex) % frames.length) + frames.length) % frames.length
       : 0
+    const image = frames[frame]
+    const rotation = options.rotation ?? 0
     const scaleX = options.scaleX ?? 1
     const scaleY = options.scaleY ?? 1
-    ctx.save()
-    ctx.imageSmoothingEnabled = false
-    ctx.globalAlpha *= Math.max(0, Math.min(1, options.alpha ?? 1))
-    ctx.translate(x, y)
-    ctx.rotate(options.rotation ?? 0)
-    ctx.scale(scaleX, scaleY)
-    ctx.drawImage(material.frames[frame], -material.originX, -material.originY, material.width, material.height)
-    ctx.restore()
+    const previousAlpha = ctx.globalAlpha
+    const previousSmoothing = ctx.imageSmoothingEnabled
+    const nextAlpha = previousAlpha * Math.max(0, Math.min(1, options.alpha ?? 1))
+    if (ctx.globalAlpha !== nextAlpha) ctx.globalAlpha = nextAlpha
+    if (previousSmoothing) ctx.imageSmoothingEnabled = false
+    const drawX = -material.originX
+    const drawY = -material.originY
+    if (Math.abs(rotation) < 1e-4 && scaleX === 1 && scaleY === 1) {
+      // Caller guarantees ctx is at baseTransform, so world-space position is enough.
+      ctx.drawImage(image, x + drawX, y + drawY, material.width, material.height)
+    } else {
+      // Composes baseTransform * translate(x, y) * rotate * scale in one absolute setTransform.
+      const cos = Math.cos(rotation)
+      const sin = Math.sin(rotation)
+      const la = cos * scaleX
+      const lb = sin * scaleX
+      const lc = -sin * scaleY
+      const ld = cos * scaleY
+      ctx.setTransform(
+        baseTransform.a * la + baseTransform.c * lb,
+        baseTransform.b * la + baseTransform.d * lb,
+        baseTransform.a * lc + baseTransform.c * ld,
+        baseTransform.b * lc + baseTransform.d * ld,
+        baseTransform.a * x + baseTransform.c * y + baseTransform.e,
+        baseTransform.b * x + baseTransform.d * y + baseTransform.f,
+      )
+      ctx.drawImage(image, drawX, drawY, material.width, material.height)
+      ctx.setTransform(baseTransform)
+    }
+    if (ctx.globalAlpha !== previousAlpha) ctx.globalAlpha = previousAlpha
+    if (previousSmoothing) ctx.imageSmoothingEnabled = true
     return true
   }
 

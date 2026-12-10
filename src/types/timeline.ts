@@ -135,6 +135,7 @@ export interface TimelineEventParams extends Record<string, any> {
   childEmitterDefId?: string
   spawnKind?: 'bullet' | 'emitter'
   childDurationTicks?: number
+  keepAliveOffscreen?: boolean
   angleOffset?: number
   relativeToPlayerPos?: boolean
   relativeToPlayerAngle?: boolean
@@ -567,6 +568,10 @@ export function validateProject(value: unknown): asserts value is TimelineProjec
         (visual.visible !== undefined && typeof visual.visible !== 'boolean'))) {
       throw new Error(`오브젝트 ${blueprint.name}의 시각 설정이 올바르지 않습니다.`)
     }
+    if ((blueprint.spinSpeed !== undefined && !finiteOrRange(blueprint.spinSpeed)) ||
+        (blueprint.spinRandomSign !== undefined && typeof blueprint.spinRandomSign !== 'boolean')) {
+      throw new Error(`오브젝트 ${blueprint.name}의 자체 회전 설정이 올바르지 않습니다.`)
+    }
     if (blueprint.emitter !== undefined && (!object(blueprint.emitter) ||
         (blueprint.emitter.enabled !== undefined && typeof blueprint.emitter.enabled !== 'boolean') ||
         (blueprint.emitter.enabled !== false && (typeof blueprint.emitter.spawnBlueprintId !== 'string' || !blueprint.emitter.spawnBlueprintId)) ||
@@ -579,10 +584,27 @@ export function validateProject(value: unknown): asserts value is TimelineProjec
           typeof blueprint.emitter.spawnRelativeToPlayerPos !== 'boolean') ||
         (blueprint.emitter.angleRelativeToPlayer !== undefined &&
           typeof blueprint.emitter.angleRelativeToPlayer !== 'boolean') ||
+        (blueprint.emitter.attachToParent !== undefined &&
+          typeof blueprint.emitter.attachToParent !== 'boolean') ||
+        (blueprint.emitter.emitOnceOnSpawn !== undefined &&
+          typeof blueprint.emitter.emitOnceOnSpawn !== 'boolean') ||
+        (blueprint.emitter.armLayout !== undefined && (!object(blueprint.emitter.armLayout) ||
+          typeof blueprint.emitter.armLayout.enabled !== 'boolean' ||
+          !finite(blueprint.emitter.armLayout.armCount) || !Number.isInteger(blueprint.emitter.armLayout.armCount) ||
+          blueprint.emitter.armLayout.armCount < 1 ||
+          !finite(blueprint.emitter.armLayout.bulletsPerArm) ||
+          !Number.isInteger(blueprint.emitter.armLayout.bulletsPerArm) ||
+          blueprint.emitter.armLayout.bulletsPerArm < 1 ||
+          !finite(blueprint.emitter.armLayout.spacing) || blueprint.emitter.armLayout.spacing < 0 ||
+          !finite(blueprint.emitter.armLayout.startRadius) || blueprint.emitter.armLayout.startRadius < 0)) ||
         !optionalFinite(blueprint.emitter, ['spreadDeg', 'spinSpeed']) ||
         (blueprint.emitter.bulletTag !== undefined && typeof blueprint.emitter.bulletTag !== 'string') ||
         (blueprint.emitter.spawnArea !== undefined && !validSpawnArea(blueprint.emitter.spawnArea)))) {
       throw new Error(`오브젝트 ${blueprint.name}의 Emitter 설정이 올바르지 않습니다.`)
+    }
+    if (blueprint.bounceDelayTicks !== undefined &&
+        !validNumberRange(blueprint.bounceDelayTicks, 0, 300000, true)) {
+      throw new Error(`오브젝트 ${blueprint.name}의 튕김 지연 설정이 올바르지 않습니다.`)
     }
     if (blueprint.speedPulse !== undefined && (!object(blueprint.speedPulse) ||
         typeof blueprint.speedPulse.enabled !== 'boolean' ||

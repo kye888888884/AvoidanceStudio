@@ -53,6 +53,7 @@ export interface SpawnerInstance {
   pathStartX: number
   pathStartY: number
   visible: boolean
+  keepAliveOffscreen: boolean
   emitterColor: string
   remainingTicks: number
   intervalTicks: number
@@ -135,6 +136,7 @@ export class EmitterManager {
           ...(params.emitterClass !== undefined ? { emitterClass: params.emitterClass } : {}),
           ...(params.bulletClass !== undefined ? { bulletClass: params.bulletClass } : {}),
           ...(params.visible !== undefined ? { visible: params.visible } : {}),
+          ...(params.keepAliveOffscreen !== undefined ? { keepAliveOffscreen: params.keepAliveOffscreen } : {}),
           ...(params.hspeed !== undefined ? { hspeed: params.hspeed } : {}),
           ...(params.vspeed !== undefined ? { vspeed: params.vspeed } : {}),
           angle: finite(definition.angle, 0) + finite(params.angleOffset, 0),
@@ -213,6 +215,7 @@ export class EmitterManager {
       pathStartX: x,
       pathStartY: y,
       visible: params.visible ?? true,
+      keepAliveOffscreen: params.keepAliveOffscreen === true,
       emitterColor: validHex(params.emitterColor) ? params.emitterColor : DEFAULT_MARKER_COLOR,
       remainingTicks: Math.max(0, Math.floor(finite(params.durationTicks, 0))),
       intervalTicks: finite(params.intervalTicks, 10) > 0
@@ -379,6 +382,7 @@ export class EmitterManager {
       radialSpeed: instance.radialSpeed,
       angularSpeed: instance.angularSpeed,
       behaviorSteps: instance.behaviorSteps,
+      keepAliveOffscreen: instance.keepAliveOffscreen,
     }
     for (let index = 0; index < total; index++) {
       let angle = aimed

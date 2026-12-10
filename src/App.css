@@ -55,7 +55,7 @@
 .track { height: 120px; position: relative; background: #171d2d; border: 1px solid #30394a; overflow: hidden; cursor: crosshair; touch-action: none; }.track-content { height: 100%; position: absolute; top: 0; left: 0; }.marker-lane { height: 32px; border-bottom: 1px solid #30394a; position: relative; z-index: 2; }.waveform { position: absolute; top: 32px; left: 0; z-index: 0; width: 100%; height: 88px; display: block; }.wave-empty { position: absolute; z-index: 1; top: 68px; left: 50%; transform: translateX(-50%); white-space: nowrap; color: #647285; font-size: 10px; pointer-events: none; background: #171d2d; padding: 0 9px; }.range-highlight { position: absolute; top: 0; bottom: 0; z-index: 1; background: rgba(125, 202, 185, .16); border-left: 1px solid rgba(151, 232, 210, .75); border-right: 1px solid rgba(151, 232, 210, .75); pointer-events: none; }
 .waveform-loading { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: rgba(15, 20, 31, .76); color: #c7e9df; font-size: 12px; font-weight: 600; pointer-events: none; }.waveform-spinner { width: 25px; height: 25px; border: 2px solid rgba(167, 232, 214, .25); border-top-color: #a7e8d6; border-radius: 50%; animation: waveform-spin .8s linear infinite; }@keyframes waveform-spin { to { transform: rotate(360deg); } }
 .marker-pin { position: absolute; top: 3px; transform: translateX(-2px); display: inline-flex; align-items: center; gap: 4px; min-height: 21px; padding: 2px 5px; border: 0; border-radius: 3px; color: #99cfc3; background: #2b4947; font: 9px 'DM Mono', monospace; white-space: nowrap; z-index: 3; }.marker-pin .marker-stem { position: absolute; top: 17px; left: 1px; color: #8ed4c1; font-size: 8px; pointer-events: none; }.marker-pin b { max-width: 140px; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }.marker-pin small { color: #d2e8e1; font: 8px 'DM Mono', monospace; }.marker-pin.selected { color: #152c29; background: #a7e7d5; z-index: 5; }.marker-pin.selected small { color: #244b43; }.marker-pin.in-range { outline: 1px solid #f0c77b; }.marker-pin.label-hidden { width: 5px; min-width: 5px; height: 27px; padding: 0; background: transparent; }.marker-pin.label-hidden .marker-stem { top: 3px; left: -1px; }.marker-drag-handle { margin-left: 2px; padding: 0 2px; color: #708b86; cursor: ew-resize; touch-action: none; }.marker-pin.selected .marker-drag-handle { color: #315a52; }
-.playhead { position: absolute; left: 0; top: 0; bottom: 0; width: 1px; background: #a7efdf; pointer-events: none; z-index: 3; will-change: transform; }.playhead i { position: absolute; top: 0; left: -3px; width: 7px; height: 7px; background: #a7efdf; transform: rotate(45deg); }
+.playhead-wrapper { position: absolute; top: 0; bottom: 0; left: 0; will-change: transform; z-index: 6; pointer-events: none; }.playhead { position: absolute; left: 0; top: 0; bottom: 0; width: 1px; background: #a7efdf; pointer-events: none; z-index: 3; }.playhead i { position: absolute; top: 0; left: -3px; width: 7px; height: 7px; background: #a7efdf; transform: rotate(45deg); }
 .timeline-footer { height: 44px; display: flex; align-items: center; gap: 18px; padding: 0 23px; color: #748195; font: 9px 'DM Mono', monospace; }.timeline-footer b { color: #c7d2dc; font-weight: 400; }.timeline-footer button { border: 0; color: #a5e6d5; background: transparent; font: 11px 'Noto Sans KR', sans-serif; }.timeline-hint { margin-left: auto; font: 10px 'Noto Sans KR', sans-serif; color: #657386; }
 .block-lane { height: 32px; min-height: 32px; position: relative; margin-top: 3px; border: 1px solid #30394a; background: #151b28; overflow: hidden; }
 .block-lane-label { position: absolute; z-index: 2; inset: 0 auto 0 0; width: 58px; padding: 8px 0 0 7px; box-sizing: border-box; color: #9eb4be; background: linear-gradient(90deg, #151b28 78%, transparent); font: 9px 'Noto Sans KR', sans-serif; pointer-events: none; }
@@ -157,15 +157,15 @@ html, body, #root { width: 100%; height: 100%; overflow: hidden; }
 .marker-pin.targeted:not(.selected)::after { opacity: 1; }
 .marker-pin.in-range { filter: drop-shadow(0 0 3px #f0c77b); }
 .playhead { top: 0; z-index: 4; }
-.playhead-hit-zone { position: absolute; left: 0; z-index: 6; top: 0; bottom: 0; width: 18px; margin-left: -9px; cursor: ew-resize; pointer-events: auto; touch-action: none; will-change: transform; }
+.playhead-hit-zone { position: absolute; left: 0; z-index: 6; top: 0; bottom: 0; width: 18px; margin-left: -9px; cursor: ew-resize; pointer-events: auto; touch-action: none; }
 .playhead-hit-zone::before { content: ''; position: absolute; top: 0; bottom: 0; left: 8px; width: 2px; background: transparent; transition: background .12s, width .12s; }
 .playhead-hit-zone:hover::before, .playhead-hit-zone:active::before { left: 7px; width: 4px; background: #c4fff0; box-shadow: 0 0 8px #a7efdf99; }
 .playhead-hit-zone::after { content: ''; position: absolute; top: 0; left: 5px; width: 8px; height: 8px; background: #a7efdf; transform: rotate(45deg); }
 .marker-pin.recently-added svg { animation: marker-added-flash .3s ease-out; }
 @keyframes marker-added-flash { 0% { filter: drop-shadow(0 0 10px #fff) drop-shadow(0 0 16px #a7efdf); transform: scale(1.7); } 100% { filter: none; transform: scale(1); } }
 .timeline-footer { height: 27px; min-height: 27px; flex: 0 0 27px; padding: 0 12px; gap: 12px; }
-.timeline-footer button { font-size: 10px; }
-.timeline-footer .timeline-hint { font-size: 9px; }
+.timeline-footer > span:first-child { flex: 0 0 auto; white-space: nowrap; }
+.timeline-footer .timeline-hint { min-width: 0; overflow: hidden; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
 .inspector { width: 380px; min-width: 380px; max-width: 380px; height: 100%; max-height: none; flex: 0 0 380px; overflow: hidden; }
 .inspector-header { height: 42px; min-height: 42px; }
 .inspector-scroll, .ai-chat-log { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
@@ -238,6 +238,8 @@ html, body, #root { width: 100%; height: 100%; overflow: hidden; }
 .transport-main { flex: 0 0 auto; }
 .transport-options { justify-content: flex-end; flex: 1 1 auto; flex-wrap: wrap; }
 .timeline-transport .time-display { display: flex; align-items: center; gap: 5px; font-size: 10px; }
+.timeline-transport .transport-main { min-width: 0; }
+.timeline-transport .time-display { min-width: 0; flex: 1 1 auto; }
 .timeline-transport .time-display small { display: inline; margin: 0 0 0 4px; }
 .timeline-transport .play-button { width: 28px; height: 28px; flex-basis: 28px; }
 .timeline-transport .icon-button { height: 28px; }
@@ -264,6 +266,8 @@ html, body, #root { width: 100%; height: 100%; overflow: hidden; }
 .marker-context-menu { max-height: calc(100vh - 16px); overflow-y: auto; }
 @media (max-width: 1050px) {
   .timeline-transport { align-items: flex-start; flex-direction: column; gap: 4px; }
+  .timeline-transport .transport-main { width: 100%; }
+  .timeline-transport .transport-main select { margin-left: auto; }
   .transport-options { width: 100%; justify-content: flex-start; gap: 5px; }
   .timeline-header { gap: 5px; }
   .timeline-header-right { gap: 4px; }
@@ -286,11 +290,24 @@ html, body, #root { width: 100%; height: 100%; overflow: hidden; }
 .blueprint-delete-dialog button { min-height: 30px; padding: 0 10px; border: 1px solid #3b4859; border-radius: 4px; background: #222c3a; color: #cbd6e3; font-size: 9px; }
 .blueprint-delete-dialog button.force-delete { border-color: #a44f59; background: #542b35; color: #ffe0e4; }
 .preview-wrap { contain: layout style paint; }
+.canvas-frame { transform: translateZ(0); contain: strict; }
+.canvas-frame > canvas[aria-label="탄막 게임 프리뷰"] { transform: translateZ(0); contain: strict; }
 .timeline-dock { contain: layout style paint; }
-.inspector { contain: layout style; }
+.inspector { transform: translateZ(0); contain: layout style paint; isolation: isolate; }
 .transport-time-readout {
   display: inline-block;
-  width: 168px;
+  width: 280px;
+  min-width: 0;
+  flex: 1 1 280px;
+  height: 18px;
+  overflow: hidden;
+  white-space: nowrap;
+  contain: strict;
+  font-variant-numeric: tabular-nums;
+}
+.active-bullet-readout {
+  display: inline-block;
+  width: 88px;
   height: 18px;
   overflow: hidden;
   white-space: nowrap;
@@ -298,6 +315,5 @@ html, body, #root { width: 100%; height: 100%; overflow: hidden; }
   font-variant-numeric: tabular-nums;
 }
 .canvas-frame > canvas[aria-label="탄막 게임 프리뷰"] {
-  will-change: contents;
-  transform: translateZ(0);
+  will-change: transform;
 }

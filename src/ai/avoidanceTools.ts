@@ -198,6 +198,9 @@ const entityBlueprintSchema = objectSchema({
   kind: { type: 'string', enum: ['anchor', 'emitter', 'bullet', 'platform'] },
   collidable: { type: 'boolean' },
   isPlatform: { type: 'boolean' },
+  keepAliveOffscreen: { type: 'boolean' },
+  spinSpeed: numberOrRangeSchema,
+  spinRandomSign: { type: 'boolean' },
   badgeColor: stringSchema,
   visual: objectSchema({
     sprite: bulletSpriteSchema, tint: stringSchema,
@@ -214,6 +217,12 @@ const entityBlueprintSchema = objectSchema({
     pattern: { type: 'string', enum: ['ring', 'polygon', 'spiral', 'aimed', 'stream'] },
     intervalTicks: numberOrRangeSchema, count: numberSchema, speed: numberOrRangeSchema,
     angle: numberOrRangeSchema, spreadDeg: numberSchema, spinSpeed: numberSchema, bulletTag: stringSchema,
+    attachToParent: { type: 'boolean' },
+    emitOnceOnSpawn: { type: 'boolean' },
+    armLayout: objectSchema({
+      enabled: { type: 'boolean' }, armCount: numberSchema, bulletsPerArm: numberSchema,
+      spacing: numberSchema, startRadius: numberSchema,
+    }, ['enabled', 'armCount', 'bulletsPerArm', 'spacing', 'startRadius']),
     spawnRelativeToPlayerPos: { type: 'boolean' },
     angleRelativeToPlayer: { type: 'boolean' },
     spawnArea: objectSchema({
@@ -233,6 +242,7 @@ const entityBlueprintSchema = objectSchema({
     }, ['blueprintId']),
   },
   maxTicks: numberOrRangeSchema,
+  bounceDelayTicks: numberOrRangeSchema,
   bounce: objectSchema({
     enabled: { type: 'boolean' },
     maxBounces: numberOrRangeSchema,
@@ -447,7 +457,7 @@ export const avoidanceTools = [
   },
   {
     name: 'upsert_blueprint',
-    description: '오브젝트를 생성하거나 수정합니다. 핵심 수치 필드는 고정 숫자 또는 {min,max} 랜덤 범위로 지정할 수 있으며, 생성 순간 SeededRng로 결정론적으로 추출됩니다. speedPulse.enabled=true이면 intervalTicks마다 속도를 set 또는 add 방식으로 펄스 처리하며 speed도 랜덤 범위를 지원합니다. emitter.spawnRelativeToPlayerPos=true이면 발사 기준점을 플레이어 위치로 옮기고, angleRelativeToPlayer=true이면 각 탄막의 실제 생성 위치에서 플레이어를 향하는 방향에 emitter.angle 및 spreadDeg를 더합니다. spawnArea는 선택한 기준점 주변에서 per_burst/per_bullet 방식으로 결정론적 생성 위치를 정합니다. pattern=aimed도 기존 호환 조준 방식으로 유지됩니다. bounce.enabled=true이면 BlockSegment 블럭과 충돌할 때 튕기며 maxBounces=0은 무제한, onExhaust는 횟수 소진 후 소멸 또는 통과 동작입니다. 편집 UI의 종류는 탄막(collidable) 또는 블럭(isPlatform)이며, 발사 기능은 emitter.spawnBlueprintId에 발사 대상 오브젝트 ID를 지정할 때 활성화됩니다. visual.followDirection=true이면 이동 방향에 imageAngleOffset을 더해 이미지가 회전하며, false이면 imageAngle과 imageAngleSpeed로 독립 회전합니다. 방향성 스프라이트 needle은 followDirection 기본값이 true입니다.',
+    description: '오브젝트를 생성하거나 수정합니다. 수치 필드는 고정 숫자 또는 {min,max} 랜덤 범위를 지원하며 SeededRng로 결정론적으로 추출됩니다. spinSpeed는 자체 °/틱 회전, spinRandomSign은 생성 시 회전 방향을 무작위 선택합니다. bounceDelayTicks는 생성 뒤 블럭 튕김을 시작할 때까지 기다릴 정수 틱 수입니다(기본 0). emitter.attachToParent는 자식 탄막을 부모 좌표/회전에 고정하고, emitOnceOnSpawn은 생성 시 1회만 배치합니다. armLayout.enabled로 N개 날개 배열을 켜고 armCount, bulletsPerArm, spacing, startRadius로 배치를 설정합니다. 기존 keepAliveOffscreen, speedPulse, spawnArea, aimed, bounce, visual 및 emitter 설정도 그대로 지원합니다.',
     parametersJsonSchema: objectSchema({ blueprint: entityBlueprintSchema }, ['blueprint']),
   },
   {

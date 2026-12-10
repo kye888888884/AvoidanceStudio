@@ -64,6 +64,8 @@
 .speed-pulse-mode button.active { border-color: #77aa9d; background: #263b3b; color: #c6f0e2; }
 .speed-pulse-controls > label:not(.blueprint-checkbox), .spawn-area-controls > label { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; color: #9ba8ba; font-size: 8px; }
 .speed-pulse-controls small { margin-left: 4px; color: #77869a; }
+.bounce-delay-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+.bounce-delay-row small { padding-bottom: 8px; color: #77869a; white-space: nowrap; }
 .blueprint-error { margin: 5px 0; color: #ff8296; font-size: 8px; overflow-wrap: anywhere; }
 .blueprint-editor-actions { display: grid; gap: 5px; }
 .blueprint-editor-actions small { color: #77869a; font: 8px 'DM Mono', monospace; }

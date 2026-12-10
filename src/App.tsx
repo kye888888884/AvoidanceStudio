@@ -78,7 +78,7 @@ function App() {
     ProjectStorage.getUsername() ? null : 'user')
   const [storedProjects, setStoredProjects] = useState<StoredProject[]>([])
   const [frame, setFrame] = useState(0)
-  const [snapshotProgress, setSnapshotProgress] = useState(0)
+  const snapshotBar = useRef<HTMLDivElement>(null)
   const [bulletCount, setBulletCount] = useState(0)
   const [playerDead, setPlayerDead] = useState(false)
   const [invincible, setInvincible] = useState(false)
@@ -123,6 +123,9 @@ function App() {
   const timelineDock = useRef<HTMLElement>(null)
   const transportTime = useRef<HTMLSpanElement>(null)
   const transportTimeText = useRef('')
+  const transportTimeBucket = useRef(-1)
+  const activeBulletReadout = useRef<HTMLSpanElement>(null)
+  const [engineInstance, setEngineInstance] = useState<AvoidanceEngine | null>(null)
   const audioFile = useRef<HTMLInputElement>(null)
   const jsonFile = useRef<HTMLInputElement>(null)
   const audio = useRef(new AudioTimeline())
@@ -155,6 +158,8 @@ function App() {
       ? selected ? [selected] : []
       : project.markers.filter(marker => multiSelectedIds.includes(marker.id))
   const duration = audioInfo.duration
+  const durationRef = useRef(duration)
+  durationRef.current = duration
   const blockTimeSec = engine.current?.getCurrentTimeSec() ?? frame / 50
   const blockSegments = project.blockSegments ?? []
 
@@ -241,6 +246,7 @@ function App() {
     const instance = new AvoidanceEngine(canvas.current, projectRef.current, () => audio.current.currentTime)
     const sfxManager = sfx.current
     engine.current = instance
+    setEngineInstance(instance)
     sfxManager.onError = setNotice
     instance.onSfx = sound => {
       void sfxManager.play(sound).catch(error => {
@@ -258,38 +264,61 @@ function App() {
       setProject(next)
     })
     instance.onError = setNotice
-    instance.onSnapshotProgress = setSnapshotProgress
-    setSnapshotProgress(instance.getSnapshotProgress())
+    const writeSnapshotProgress = (progress: number) => {
+      if (snapshotBar.current) snapshotBar.current.style.transform = `scaleX(${progress})`
+    }
+    instance.onSnapshotProgress = writeSnapshotProgress
+    writeSnapshotProgress(instance.getSnapshotProgress())
+    const writeTransportTime = (currentFrame: number, timeSec = currentFrame / 50) => {
+      const nextText = `${timecode(timeSec)} / ${timecode(durationRef.current)} | FRAME ${String(currentFrame).padStart(5, '0')}`
+      if (transportTime.current && transportTimeText.current !== nextText) {
+        transportTime.current.textContent = nextText
+        transportTimeText.current = nextText
+      }
+    }
+    const writeActiveBulletCount = (count: number) => {
+      if (!activeBulletReadout.current) return
+      const nextText = `탄막 ${count.toLocaleString()}`
+      if (activeBulletReadout.current.textContent !== nextText) activeBulletReadout.current.textContent = nextText
+    }
+    writeActiveBulletCount(bulletCount)
+    let lastFrameBucket = -1
+    const unsubscribeAppFrame = instance.subscribeFrame((timeSec, count) => {
+      const currentFrame = Math.round(timeSec * 50)
+      const frameBucket = Math.floor(currentFrame / 5)
+      const bucketChanged = frameBucket !== lastFrameBucket
+      if (!playingRef.current || bucketChanged) {
+        lastFrameBucket = frameBucket
+        transportTimeBucket.current = Math.floor(timeSec * 10)
+        writeTransportTime(currentFrame, timeSec)
+      }
+      if (!playingRef.current || bucketChanged) {
+        writeActiveBulletCount(count)
+      }
+    })
     instance.onFrame = (nextFrame, _markerIndex, count, died) => {
-      if (!playingRef.current) { setFrame(nextFrame); setBulletCount(count) }
+      if (!playingRef.current) {
+        setFrame(nextFrame)
+        setBulletCount(count)
+        transportTimeBucket.current = Math.floor(nextFrame / 5)
+        writeTransportTime(nextFrame)
+      }
       if (died) setPlayerDead(true)
       if (died && pauseOnDeathRef.current) pause()
       else if (playingRef.current && audio.current.currentTime >= audio.current.duration) pause()
     }
-    return () => { instance.dispose(); sfxManager.dispose(); engine.current = null }
+    return () => {
+      unsubscribeAppFrame()
+      instance.dispose()
+      sfxManager.dispose()
+      engine.current = null
+      setEngineInstance(current => current === instance ? null : current)
+    }
   }, [pause])
 
   useEffect(() => {
     engine.current?.setBakeHorizonSec(audioInfo.duration)
   }, [audioInfo.duration])
-
-  useEffect(() => {
-    if (!playing) return
-    let raf = 0
-    const updateTime = () => {
-      const currentFrame = engine.current?.getCurrentFrame() ?? frame
-      if (transportTime.current) {
-        const nextText = `${timecode(currentFrame / 50)} · FRAME ${String(currentFrame).padStart(5, '0')}`
-        if (transportTimeText.current !== nextText) {
-          transportTime.current.textContent = nextText
-          transportTimeText.current = nextText
-        }
-      }
-      raf = requestAnimationFrame(updateTime)
-    }
-    raf = requestAnimationFrame(updateTime)
-    return () => cancelAnimationFrame(raf)
-  }, [frame, playing])
 
   useEffect(() => {
     const node = previewWrap.current
@@ -841,7 +870,7 @@ function App() {
     projectRef.current = next
     setProject(next)
   }
-  const updateMarkerEvents = (events: TimelineMarker['events']) => {
+  const updateMarkerEvents = useCallback((events: TimelineMarker['events']) => {
     const next = structuredClone(projectRef.current)
     const marker = next.markers.find(item => item.id === selectedId)
     if (!marker) return
@@ -851,8 +880,8 @@ function App() {
       setEventsText(json(events))
       setEditError('')
     } catch (error) { setEditError(error instanceof Error ? error.message : String(error)) }
-  }
-  const createBlueprint = () => {
+  }, [selectedId, updateProject])
+  const createBlueprint = useCallback(() => {
     const blueprint: EntityBlueprint = {
       id: crypto.randomUUID(),
       name: `새 오브젝트 ${(projectRef.current.blueprints?.length ?? 0) + 1}`,
@@ -873,8 +902,8 @@ function App() {
     } catch (error) {
       setNotice(`오브젝트를 추가할 수 없습니다: ${error instanceof Error ? error.message : String(error)}`)
     }
-  }
-  const updateBlueprint = (blueprint: EntityBlueprint) => {
+  }, [updateProject])
+  const updateBlueprint = useCallback((blueprint: EntityBlueprint) => {
     const current = projectRef.current
     if (!current.blueprints?.some(item => item.id === blueprint.id)) return
     try {
@@ -887,8 +916,8 @@ function App() {
     } catch (error) {
       setNotice(`오브젝트를 수정할 수 없습니다: ${error instanceof Error ? error.message : String(error)}`)
     }
-  }
-  const placeBlueprint = (blueprint: EntityBlueprint) => {
+  }, [updateProject])
+  const placeBlueprint = useCallback((blueprint: EntityBlueprint) => {
     const current = projectRef.current
     const marker = current.markers.find(item => item.id === selectedId)
     if (!marker) {
@@ -921,8 +950,8 @@ function App() {
     } catch (error) {
       setNotice(`오브젝트를 배치할 수 없습니다: ${error instanceof Error ? error.message : String(error)}`)
     }
-  }
-  const addBlueprints = (blueprints: EntityBlueprint[], rootId: string) => {
+  }, [frame, selectedId, updateProject])
+  const addBlueprints = useCallback((blueprints: EntityBlueprint[], rootId: string) => {
     try {
       updateProject({
         ...projectRef.current,
@@ -935,8 +964,8 @@ function App() {
     } catch (error) {
       setNotice(`예시 오브젝트를 추가할 수 없습니다: ${error instanceof Error ? error.message : String(error)}`)
     }
-  }
-  const deleteBlueprint = (blueprint: EntityBlueprint, force = false, report = true) => {
+  }, [updateProject])
+  const deleteBlueprint = useCallback((blueprint: EntityBlueprint, force = false, report = true) => {
     const current = projectRef.current
     const generatedEmitterId = blueprint.id.startsWith('legacy-emitter:')
       ? blueprint.id.slice('legacy-emitter:'.length)
@@ -1005,7 +1034,7 @@ function App() {
       if (report) setNotice(`오브젝트를 삭제할 수 없습니다: ${error instanceof Error ? error.message : String(error)}`)
       return false
     }
-  }
+  }, [updateProject])
   const upsertBlueprint = (value: unknown) => {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) {
       throw new Error('upsert_blueprint.blueprint는 객체여야 합니다.')
@@ -1421,6 +1450,14 @@ function App() {
     setAiPanelOpen(true)
     setAiFocusToken(token => token + 1)
   }
+  const testSelectedMarkerEvent = useCallback((offsetSec: number) => {
+    void jump(selected.timeSec + offsetSec, true)
+  }, [jump, selected.timeSec])
+  const openBlueprintFromMarker = useCallback((id: string) => {
+    setSelectedBlueprintId(id)
+    setInspectorTab('blueprints')
+    setInspectorPanelOpen(true)
+  }, [])
 
   return <div className="app-shell">
     <header className="topbar">
@@ -1488,13 +1525,12 @@ function App() {
           }} style={{
           flexBasis: timelineHeight, height: timelineHeight, minHeight: timelineHeight, maxHeight: timelineHeight,
         }}>
-          <div className="snapshot-progress" style={{ transform: `scaleX(${snapshotProgress})` }} aria-hidden="true" />
+          <div ref={snapshotBar} className="snapshot-progress" aria-hidden="true" />
           <div className="timeline-transport">
             <input ref={audioFile} type="file" accept=".ogg,audio/ogg,.mp3,audio/mpeg,.wav,audio/wav,audio/*" hidden onChange={uploadAudio} />
             <div className="transport-main">
               <button className="play-button" onClick={() => playing ? pause() : void play()} aria-label={playing ? '일시정지' : '재생'}>{playing ? 'Ⅱ' : '▶'}</button>
-              <button className="icon-button retry" onClick={() => { engine.current?.retry(); setPlayerDead(false) }} title="현재 시점에서 플레이어 리트라이 (R)" aria-label="리트라이">↺</button>
-              <div className="time-display"><span className="transport-time-readout" ref={transportTime}>{timecode(frame / 50)} · FRAME {String(frame).padStart(5, '0')}</span><span>/ {timecode(duration)}</span></div>
+              <div className="time-display"><span className="transport-time-readout" ref={transportTime}>{timecode(frame / 50)} / {timecode(duration)} | FRAME {String(frame).padStart(5, '0')}</span><span className="active-bullet-readout" ref={activeBulletReadout}>탄막 {bulletCount.toLocaleString()}</span></div>
               <select aria-label="재생 배속" value={rate} onChange={e => void switchRate(Number(e.target.value))}><option value={0.5}>0.5x</option><option value={1}>1.0x</option></select>
             </div>
             <div className="transport-options">
@@ -1517,7 +1553,7 @@ function App() {
             peaks={audioInfo.peaks} audioDuration={audioInfo.audioDuration} duration={duration}
             emitterSpans={deriveEmitterTimelineSpans(project.markers, duration, project.emitterDefs)}
             current={frame / 50} recentlyAddedMarkerId={recentlyAddedMarkerId}
-            isPlaying={playing} getCurrentTimeSec={() => engine.current?.getCurrentTimeSec() ?? frame / 50}
+            isPlaying={playing} engine={engineInstance}
             markers={project.markers} targetMarkerIds={targetMarkers.map(marker => marker.id)}
             selectedId={selectedId}
             revealMarkerId={revealMarkerId}
@@ -1533,7 +1569,7 @@ function App() {
               if (segment && !(blockTimeSec >= segment.startSec && blockTimeSec < segment.endSec)) void jump(segment.startSec)
             }}
             onBlockSegmentChange={updateBlockSegment} />
-          <div className="timeline-footer"><span><i /> MARKERS <b>{project.markers.length}</b></span><button onClick={addMarker}>＋ 마커 추가</button><span className="timeline-hint">휠: 좌우 이동 · Ctrl+휠: 확대/축소 · 드래그 범위 선택 · Space+드래그 패닝</span></div>
+          <div className="timeline-footer"><span><i /> MARKERS <b>{project.markers.length}</b></span><span className="timeline-hint">휠: 좌우 이동 · Ctrl+휠: 확대/축소 · 드래그 범위 선택 · Space+드래그 패닝</span></div>
         </section>
       </main>
       <div className="panel-resizer right-resizer" role="separator" aria-label="우측 패널 크기 조절"
@@ -1597,8 +1633,8 @@ function App() {
           <MarkerEditor marker={selected} markers={project.markers} assets={backgroundAssets}
             blueprints={project.blueprints ?? []} emitterDefs={project.emitterDefs ?? []}
             onEventsChange={updateMarkerEvents}
-            onTestEvent={offsetSec => { void jump(selected.timeSec + offsetSec, true) }}
-            onOpenBlueprint={id => { setSelectedBlueprintId(id); setInspectorTab('blueprints'); setInspectorPanelOpen(true) }} />
+            onTestEvent={testSelectedMarkerEvent}
+            onOpenBlueprint={openBlueprintFromMarker} />
             </>}
             </div>
             <div className="inspector-bottom"><span>● 엔진 준비됨</span><span>{bulletCount} BULLETS</span></div>
@@ -1608,7 +1644,7 @@ function App() {
               blueprints={project.blueprints ?? []} spriteManager={spriteManager} markers={project.markers} project={project} selectedMarker={selected}
               selectedId={selectedBlueprintId} onSelect={setSelectedBlueprintId}
               onCreate={createBlueprint} onUpdate={updateBlueprint} onPlace={placeBlueprint}
-              onDelete={(blueprint, force) => deleteBlueprint(blueprint, force)} onAddObjects={addBlueprints} />
+              onDelete={deleteBlueprint} onAddObjects={addBlueprints} />
           </div>
           <div className="inspector-tab-panel" style={{ display: inspectorTab === 'blocks' ? 'flex' : 'none' }}>
             <BlockEditorPanel segments={blockSegments} selectedId={selectedBlockSegmentId}

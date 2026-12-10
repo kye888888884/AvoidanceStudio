@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import type { InputHTMLAttributes } from 'react'
 import { normalizeBlueprintVisual, objectCategory } from '../types/blueprint'
 import type { BehaviorModule, EntityBlueprint } from '../types/blueprint'
@@ -212,7 +212,7 @@ const fieldsByType: Record<ModuleType, Array<{ key: string; label: string; step?
   Timeline: [],
 }
 
-export function ObjectLibraryPanel({
+export const ObjectLibraryPanel = memo(function ObjectLibraryPanel({
   blueprints, spriteManager, markers, project, selectedMarker, selectedId, onSelect, onCreate, onUpdate, onDelete, onPlace, onAddObjects,
 }: BlueprintLibraryPanelProps) {
   const [newModule, setNewModule] = useState<ModuleType>('Linear')
@@ -485,6 +485,19 @@ export function ObjectLibraryPanel({
       </fieldset>
 
       <fieldset>
+        <legend>이동/물리 · 오브젝트 자체 회전</legend>
+        <div className="blueprint-number-grid">
+          <RandomizableNumberInput label="자체 회전 속도 (°/틱)"
+            value={selected.spinSpeed} defaultValue={0} min={-180} max={180} step={0.1}
+            onCommit={value => update({ spinSpeed: value })} />
+          <label className="blueprint-checkbox"><input type="checkbox"
+            checked={selected.spinRandomSign ?? false}
+            onChange={event => update({ spinRandomSign: event.target.checked })} />
+            ± 방향 랜덤</label>
+        </div>
+      </fieldset>
+
+      <fieldset>
         <legend>② 발사 설정 · emitter</legend>
         <label>발사할 오브젝트
           <select value={selected.emitter?.enabled === false ? '' : selected.emitter?.spawnBlueprintId ?? ''}
@@ -517,6 +530,56 @@ export function ObjectLibraryPanel({
             ...(selected.emitter ?? { enabled: false, spawnBlueprintId: '', pattern: 'ring' as const, intervalTicks: 20, count: 8, speed: 2 }),
             angleRelativeToPlayer: event.target.checked,
           } })} /> 플레이어 방향 기준</label>
+          <label className="blueprint-checkbox"><input type="checkbox"
+            checked={selected.emitter?.attachToParent ?? false}
+            onChange={event => update({ emitter: {
+              ...(selected.emitter ?? {
+                enabled: false, spawnBlueprintId: '', pattern: 'ring' as const, intervalTicks: 20, count: 8, speed: 2,
+              }),
+              attachToParent: event.target.checked,
+              ...(event.target.checked && selected.emitter?.emitOnceOnSpawn === undefined
+                ? { emitOnceOnSpawn: true } : {}),
+            } })} /> 부모에 부착 (강체 회전)</label>
+          <label className="blueprint-checkbox"><input type="checkbox"
+            checked={selected.emitter?.emitOnceOnSpawn ?? false}
+            onChange={event => update({ emitter: {
+              ...(selected.emitter ?? {
+                enabled: false, spawnBlueprintId: '', pattern: 'ring' as const, intervalTicks: 20, count: 8, speed: 2,
+              }),
+              emitOnceOnSpawn: event.target.checked,
+            } })} /> 생성 시 1회만 배치</label>
+          <label className="blueprint-checkbox"><input type="checkbox"
+            checked={selected.emitter?.armLayout?.enabled ?? false}
+            onChange={event => update({ emitter: {
+              ...(selected.emitter ?? {
+                enabled: false, spawnBlueprintId: '', pattern: 'ring' as const, intervalTicks: 20, count: 8, speed: 2,
+              }),
+              armLayout: {
+                enabled: event.target.checked,
+                armCount: selected.emitter?.armLayout?.armCount ?? 4,
+                bulletsPerArm: selected.emitter?.armLayout?.bulletsPerArm ?? 4,
+                spacing: selected.emitter?.armLayout?.spacing ?? 24,
+                startRadius: selected.emitter?.armLayout?.startRadius ?? 24,
+              },
+            } })} /> N개 날개 배열 (십자/풍차)</label>
+          {selected.emitter?.armLayout?.enabled && <div className="blueprint-number-grid">
+            <label>날개 수<CommitNumberInput min={1} max={360} step={1} required
+              value={selected.emitter.armLayout.armCount}
+              onCommit={value => update({ emitter: { ...selected.emitter!,
+                armLayout: { ...selected.emitter!.armLayout!, armCount: Math.max(1, Math.floor(value)) } } })} /></label>
+            <label>날개당 개수<CommitNumberInput min={1} max={1000} step={1} required
+              value={selected.emitter.armLayout.bulletsPerArm}
+              onCommit={value => update({ emitter: { ...selected.emitter!,
+                armLayout: { ...selected.emitter!.armLayout!, bulletsPerArm: Math.max(1, Math.floor(value)) } } })} /></label>
+            <label>간격 (px)<CommitNumberInput min={0} max={10000} step={1} required
+              value={selected.emitter.armLayout.spacing}
+              onCommit={value => update({ emitter: { ...selected.emitter!,
+                armLayout: { ...selected.emitter!.armLayout!, spacing: Math.max(0, value) } } })} /></label>
+            <label>시작 거리 (px)<CommitNumberInput min={0} max={10000} step={1} required
+              value={selected.emitter.armLayout.startRadius}
+              onCommit={value => update({ emitter: { ...selected.emitter!,
+                armLayout: { ...selected.emitter!.armLayout!, startRadius: Math.max(0, value) } } })} /></label>
+          </div>}
         <label className="blueprint-checkbox"><input type="checkbox"
           checked={selected.emitter?.spawnArea?.enabled ?? false}
           onChange={event => update({ emitter: {
@@ -650,6 +713,14 @@ export function ObjectLibraryPanel({
           <RandomizableNumberInput label="최대 튕김 횟수" unit="0 = 무제한"
             value={selected.bounce.maxBounces} defaultValue={0} min={0} max={100000} integer
             onCommit={value => update({ bounce: { ...selected.bounce!, maxBounces: value } })} />
+          <div className="bounce-delay-row" title="생성 직후 지정된 틱 동안은 블럭을 통과한 뒤 튕김 적용">
+            <RandomizableNumberInput label="틱 후부터 튕김" unit="틱"
+              value={selected.bounceDelayTicks} defaultValue={0} min={0} max={300000} integer
+              onCommit={value => update({ bounceDelayTicks: value })} />
+            <small>{typeof selected.bounceDelayTicks === 'object'
+              ? `${selected.bounceDelayTicks.min}–${selected.bounceDelayTicks.max}틱 = ${(selected.bounceDelayTicks.min / 50).toFixed(2)}–${(selected.bounceDelayTicks.max / 50).toFixed(2)}초`
+              : `${getPreviewNumber(selected.bounceDelayTicks, 0)}틱 = ${(getPreviewNumber(selected.bounceDelayTicks, 0) / 50).toFixed(2)}초`}</small>
+          </div>
           <label>횟수 소진 후
             <select value={selected.bounce.onExhaust ?? 'destroy'} onChange={event =>
               update({ bounce: {
@@ -667,6 +738,12 @@ export function ObjectLibraryPanel({
       <RandomizableNumberInput label="수명" unit="틱 (0=무제한)" value={selected.maxTicks}
         defaultValue={0} min={0} max={300000} integer
         onCommit={value => onUpdate({ ...selected, maxTicks: value })} />
+      {objectCategory(selected) === 'bullet' && <label className="blueprint-checkbox"
+        title="카메라 줌아웃 등 화면 밖 먼 곳에서 생성·대기하는 패턴용">
+        <input type="checkbox" checked={selected.keepAliveOffscreen ?? false}
+          onChange={event => onUpdate({ ...selected, keepAliveOffscreen: event.target.checked })} />
+        화면 밖 자동 제거 안 함
+      </label>}
 
       <fieldset>
         <legend>③ 행동 모듈 · modules ({selected.modules.length})</legend>
@@ -795,4 +872,4 @@ export function ObjectLibraryPanel({
       </section>
     </div>}
   </div>
-}
+})

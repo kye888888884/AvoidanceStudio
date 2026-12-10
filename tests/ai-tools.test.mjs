@@ -96,6 +96,13 @@ test('director exposes blueprint composition tools and normalizes modern actor e
   const blueprintSchema = avoidanceTools.find(tool => tool.name === 'upsert_blueprint').parametersJsonSchema
   assert.ok(blueprintSchema.required.includes('blueprint'))
   assert.ok(blueprintSchema.properties.blueprint.required.includes('modules'))
+  const blueprintProperties = blueprintSchema.properties.blueprint.properties
+  assert.ok(blueprintProperties.spinSpeed)
+  assert.ok(blueprintProperties.spinRandomSign)
+  assert.ok(blueprintProperties.bounceDelayTicks)
+  assert.ok(blueprintProperties.emitter.properties.attachToParent)
+  assert.ok(blueprintProperties.emitter.properties.emitOnceOnSpawn)
+  assert.ok(blueprintProperties.emitter.properties.armLayout.properties.startRadius)
   const visualSchema = blueprintSchema.properties.blueprint.properties.visual.properties
   assert.ok(visualSchema.sprite.enum.includes('cherry'))
   for (const sprite of ['cherry_glow_cyan', 'cherry_red', 'cherry_outline_white']) {

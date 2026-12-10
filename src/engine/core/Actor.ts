@@ -14,6 +14,7 @@ export interface ActorOptions {
   visible?: boolean
   angleOffset?: number
   emitterId?: string
+  spinSpeedDeg?: number
 }
 
 let actorSequence = 0
@@ -25,6 +26,7 @@ export class Actor {
   kind: ActorKind
   collidable: boolean
   isPlatform: boolean
+  keepAliveOffscreen: boolean
   x: number
   y: number
   localX: number
@@ -67,6 +69,12 @@ export class Actor {
   legacyMirror: boolean
   ownerEmitterId?: string
   localAngle = 0
+  spinSpeedDeg: number
+  spinAngleDeg = 0
+  parentId: string | null = null
+  localRadius = 0
+  localAngleDeg = 0
+  emittedOnceOnSpawn = false
   emitter?: NonNullable<EntityBlueprint['emitter']>
   previousY: number
   dx = 0
@@ -76,6 +84,7 @@ export class Actor {
   blinkPeriodTicks = 0
   bounceEnabled: boolean
   bounceCount = 0
+  bounceDelayTicks: number
   maxBounces: number
   bounceOnExhaust: 'pass_through' | 'destroy'
   bouncedThisTick = false
@@ -84,7 +93,8 @@ export class Actor {
   cloneActorState(): Record<string, unknown> {
     return {
       id: this.id, instanceId: this.instanceId, tag: this.tag, kind: this.kind,
-      collidable: this.collidable, isPlatform: this.isPlatform, x: this.x, y: this.y,
+      collidable: this.collidable, isPlatform: this.isPlatform,
+      keepAliveOffscreen: this.keepAliveOffscreen, x: this.x, y: this.y,
       localX: this.localX, localY: this.localY, angle: this.angle, speed: this.speed,
       hspeed: this.hspeed, vspeed: this.vspeed, scale: this.scale, scaleSpeed: this.scaleSpeed,
       minScale: this.minScale, maxScale: this.maxScale, wiggleAmp: this.wiggleAmp,
@@ -98,9 +108,12 @@ export class Actor {
       ageTicks: this.ageTicks, maxTicks: this.maxTicks, frozen: this.frozen, alive: this.alive,
       visible: this.visible, legacyMirror: this.legacyMirror, ownerEmitterId: this.ownerEmitterId,
       localAngle: this.localAngle, emitter: this.emitter ? { ...this.emitter } : undefined,
+      spinSpeedDeg: this.spinSpeedDeg, spinAngleDeg: this.spinAngleDeg,
+      parentId: this.parentId, localRadius: this.localRadius, localAngleDeg: this.localAngleDeg,
+      emittedOnceOnSpawn: this.emittedOnceOnSpawn,
       previousY: this.previousY, dx: this.dx, dy: this.dy, active: this.active, alpha: this.alpha,
       blinkPeriodTicks: this.blinkPeriodTicks, bounceEnabled: this.bounceEnabled,
-      bounceCount: this.bounceCount, maxBounces: this.maxBounces,
+      bounceCount: this.bounceCount, bounceDelayTicks: this.bounceDelayTicks, maxBounces: this.maxBounces,
       bounceOnExhaust: this.bounceOnExhaust, bouncedThisTick: this.bouncedThisTick,
       previousX: this.previousX,
     }
@@ -114,11 +127,13 @@ export class Actor {
     this.tag = options.tag ?? this.instanceId
     this.kind = blueprint.kind ?? (flags.isPlatform ? 'platform' : blueprint.emitter ? 'emitter' : 'bullet')
     this.isPlatform = flags.isPlatform
+    this.keepAliveOffscreen = blueprint.keepAliveOffscreen === true
     this.x = x
     this.y = y
     this.localX = x
     this.localY = y
     this.angle = options.angleOffset ?? 0
+    this.spinSpeedDeg = options.spinSpeedDeg ?? 0
     this.speed = 0
     this.hspeed = 0
     this.vspeed = 0
@@ -158,6 +173,9 @@ export class Actor {
     this.previousX = x
     this.blinkPeriodTicks = blueprint.blinkPeriodTicks ?? 0
     this.bounceEnabled = blueprint.bounce?.enabled === true
+    this.bounceDelayTicks = typeof blueprint.bounceDelayTicks === 'number'
+      ? Math.max(0, Math.floor(blueprint.bounceDelayTicks))
+      : 0
     this.maxBounces = typeof blueprint.bounce?.maxBounces === 'number'
       ? Math.max(0, Math.round(blueprint.bounce.maxBounces))
       : 0
@@ -202,9 +220,9 @@ export class Actor {
     this.bouncedThisTick = false
     const stepStartX = this.x
     const stepStartY = this.y
-    const hasLinear = this.modules.some(module =>
+    const hasLinear = this.parentId === null && this.modules.some(module =>
       module.definition.enabled !== false && module.definition.type === 'Linear')
-    const hasGravity = this.modules.some(module =>
+    const hasGravity = this.parentId === null && this.modules.some(module =>
       module.definition.enabled !== false && module.definition.type === 'Gravity')
     const stepModules = hasLinear && hasGravity
       ? [
@@ -213,16 +231,17 @@ export class Actor {
         ...this.modules.filter(module => module.definition.type === 'Gravity'),
       ]
       : this.modules
-    for (const module of stepModules) {
+    for (const module of this.parentId === null ? stepModules : []) {
       if (!this.alive || this.frozen) break
       if (module.definition.enabled === false) continue
       module.step(this, world)
     }
     if (this.alive && !this.frozen) this.afterModules(world)
+    if (!this.frozen) this.spinAngleDeg += this.spinSpeedDeg
     if (Math.hypot(this.hspeed, this.vspeed) > 1e-4) {
       this.lastMoveAngleDeg = Math.atan2(-this.vspeed, this.hspeed) * 180 / Math.PI
     }
-    if (this.parent?.alive) this.syncToParent()
+    if (this.parentId === null && this.parent?.alive) this.syncToParent()
     else if (this.parent && !this.parent.alive) this.destroy()
     this.ageTicks++
     if (this.followDirection) {
@@ -233,9 +252,9 @@ export class Actor {
       } else if (moveX !== 0 || moveY !== 0) {
         this.lastMoveDirectionDeg = Math.atan2(moveY, moveX) * 180 / Math.PI
       }
-      this.renderAngleDeg = this.lastMoveDirectionDeg + this.imageAngleOffset
+      this.renderAngleDeg = this.lastMoveDirectionDeg + this.imageAngleOffset + this.spinAngleDeg
     } else {
-      this.renderAngleDeg = this.imageAngle + this.ageTicks * this.imageAngleSpeed
+      this.renderAngleDeg = this.imageAngle + this.ageTicks * this.imageAngleSpeed + this.spinAngleDeg
     }
     this.scale = Math.max(this.minScale, Math.min(this.maxScale, this.scale + this.scaleSpeed))
     const wiggle = this.wiggleAmp > 0 && this.visualWiggleEnabled
@@ -317,9 +336,16 @@ export class Actor {
   protected afterModules(world: ActorWorld) {
     const emitter = this.emitter
     if (!emitter || emitter.enabled === false || !emitter.spawnBlueprintId) return
+    if (emitter.emitOnceOnSpawn) return
     const intervalTicks = typeof emitter.intervalTicks === 'number' && emitter.intervalTicks > 0
       ? Math.max(1, Math.floor(emitter.intervalTicks)) : 10
     if (this.ageTicks % intervalTicks === 0) world.emitFrom(this)
+  }
+
+  syncToAttachedParent(parent: Actor) {
+    const rad = (this.localAngleDeg + parent.spinAngleDeg) * Math.PI / 180
+    this.x = parent.x + Math.cos(rad) * this.localRadius
+    this.y = parent.y + Math.sin(rad) * this.localRadius
   }
 
   private syncToParent() {

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import type { BackgroundAsset } from '../engine/BackgroundManager'
 import type { ActorControlEvent, ActorSpawnEvent, EntityBlueprint } from '../types/blueprint'
 import { DEFAULT_MARKER_COLOR } from '../types/timeline'
@@ -188,7 +188,7 @@ export function SelectedMarkerList({ markers, blueprints, onSelectSingleMarker }
   </section>
 }
 
-export function MarkerEditor({
+export const MarkerEditor = memo(function MarkerEditor({
   marker, markers, assets, blueprints, emitterDefs, onEventsChange, onTestEvent, onOpenBlueprint,
 }: MarkerEditorProps) {
   const updateEvent = (index: number, patch: Partial<TimelineEvent>) => {
@@ -891,4 +891,4 @@ export function MarkerEditor({
       </div>)}
     </section>
   </>
-}
+})
