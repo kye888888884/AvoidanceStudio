@@ -24,7 +24,10 @@
 .blueprint-kind-filters button { padding: 4px 6px; border: 1px solid #344254; border-radius: 12px; background: #202a38; color: #9eafc2; font-size: 8px; }
 .blueprint-kind-filters button.active { border-color: #77aa9d; background: #263b3b; color: #c6f0e2; }
 .blueprint-list { display: flex; flex-direction: column; gap: 5px; max-height: 190px; overflow-y: auto; }
+.blueprint-list-item { display: flex; align-items: stretch; gap: 4px; }
 .blueprint-card { width: 100%; padding: 7px; border: 1px solid #344254; border-radius: 5px; background: #202a38; color: inherit; text-align: left; }
+.blueprint-list-item .blueprint-card { min-width: 0; flex: 1; }
+.blueprint-row-duplicate { align-self: stretch; padding: 0 7px; border: 1px solid #456b64; border-radius: 4px; background: #263d3b; color: #b6ecdc; font-size: 8px; }
 .blueprint-card.active { border-color: #77aa9d; background: #263b3b; }
 .blueprint-card-heading { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .blueprint-card-heading > i { flex: 0 0 auto; font-size: 10px; font-style: normal; }
@@ -37,6 +40,7 @@
 .blueprint-editor { display: flex; flex-direction: column; gap: 8px; }
 .blueprint-editor-heading { margin-bottom: 1px; }
 .blueprint-editor-heading > div { flex: 1; }
+.blueprint-editor-actions { display: flex; gap: 5px; }
 .blueprint-delete, .blueprint-module-card header button, .blueprint-attachment-card header button { padding: 3px 6px; border: 1px solid #67404b; border-radius: 4px; background: #3a252e; color: #f0a2ad; font-size: 8px; }
 .blueprint-editor fieldset { min-width: 0; margin: 0; padding: 8px; border: 1px solid #344254; border-radius: 5px; }
 .blueprint-editor legend { padding: 0 4px; color: #a9decf; font-size: 9px; }

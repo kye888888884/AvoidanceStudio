@@ -23,6 +23,7 @@ interface BlueprintLibraryPanelProps {
   selectedId: string | null
   onSelect: (id: string) => void
   onCreate: () => void
+  onDuplicate: (blueprint: EntityBlueprint) => void
   onUpdate: (blueprint: EntityBlueprint) => void
   onDelete: (blueprint: EntityBlueprint, force?: boolean) => boolean
   onPlace: (blueprint: EntityBlueprint) => void
@@ -213,7 +214,7 @@ const fieldsByType: Record<ModuleType, Array<{ key: string; label: string; step?
 }
 
 export const ObjectLibraryPanel = memo(function ObjectLibraryPanel({
-  blueprints, spriteManager, markers, project, selectedMarker, selectedId, onSelect, onCreate, onUpdate, onDelete, onPlace, onAddObjects,
+  blueprints, spriteManager, markers, project, selectedMarker, selectedId, onSelect, onCreate, onDuplicate, onUpdate, onDelete, onPlace, onAddObjects,
 }: BlueprintLibraryPanelProps) {
   const [newModule, setNewModule] = useState<ModuleType>('Linear')
   const [nameDraft, setNameDraft] = useState('')
@@ -414,21 +415,25 @@ export const ObjectLibraryPanel = memo(function ObjectLibraryPanel({
         </div>
       </div>
       <div className="blueprint-list">
-        {filtered.map(blueprint => <button type="button" key={blueprint.id}
-          className={`blueprint-card${selectedId === blueprint.id ? ' active' : ''}`}
-          onClick={() => onSelect(blueprint.id)}>
-          <span className="blueprint-card-heading">
-            <i className={`object-category-badge ${objectCategory(blueprint)}`}>{categoryLabel(blueprint)}</i><strong>{blueprint.name}</strong>
-            <small>스폰 {countSpawns(blueprint.id, markers)}회</small>
-          </span>
-          <span className="blueprint-card-summary">
-            {categoryLabel(blueprint)} · 발사: {getBlueprintEmitters(blueprint).some(item => item.enabled !== false)
-              ? getBlueprintEmitters(blueprint).filter(item => item.enabled !== false)
-                .map(item => blueprints.find(target => target.id === item.spawnBlueprintId)?.name ?? '대상 없음').join(', ')
-              : '없음'}
-            {' · '}{blueprint.modules.map(module => module.type).join(' + ') || '모듈 없음'}
-          </span>
-        </button>)}
+        {filtered.map(blueprint => <div className="blueprint-list-item" key={blueprint.id}>
+          <button type="button"
+            className={`blueprint-card${selectedId === blueprint.id ? ' active' : ''}`}
+            onClick={() => onSelect(blueprint.id)}>
+            <span className="blueprint-card-heading">
+              <i className={`object-category-badge ${objectCategory(blueprint)}`}>{categoryLabel(blueprint)}</i><strong>{blueprint.name}</strong>
+              <small>스폰 {countSpawns(blueprint.id, markers)}회</small>
+            </span>
+            <span className="blueprint-card-summary">
+              {categoryLabel(blueprint)} · 발사: {getBlueprintEmitters(blueprint).some(item => item.enabled !== false)
+                ? getBlueprintEmitters(blueprint).filter(item => item.enabled !== false)
+                  .map(item => blueprints.find(target => target.id === item.spawnBlueprintId)?.name ?? '대상 없음').join(', ')
+                : '없음'}
+              {' · '}{blueprint.modules.map(module => module.type).join(' + ') || '모듈 없음'}
+            </span>
+          </button>
+          <button type="button" className="blueprint-row-duplicate" aria-label={`${blueprint.name} 복제`}
+            title="오브젝트 복제 (Ctrl+Shift+D)" onClick={() => onDuplicate(blueprint)}>복제</button>
+        </div>)}
         {!filtered.length && <p className="blueprint-empty">이 종류의 오브젝트가 없습니다.</p>}
       </div>
     </section>
@@ -436,7 +441,10 @@ export const ObjectLibraryPanel = memo(function ObjectLibraryPanel({
     {selected ? <section className="blueprint-editor">
       <div className="blueprint-editor-heading">
         <div><strong><span className={`object-category-badge ${objectCategory(selected)}`}>{categoryLabel(selected)}</span> {selected.name}</strong><small>{selected.id}</small></div>
-        <button type="button" className="blueprint-delete" onClick={() => requestDelete(selected)}>삭제</button>
+        <div className="blueprint-editor-actions">
+          <button type="button" title="오브젝트 복제 (Ctrl+Shift+D)" onClick={() => onDuplicate(selected)}>복제</button>
+          <button type="button" className="blueprint-delete" onClick={() => requestDelete(selected)}>삭제</button>
+        </div>
       </div>
 
       <fieldset>

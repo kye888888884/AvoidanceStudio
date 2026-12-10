@@ -220,6 +220,15 @@ export function normalizeBlueprintEmitters(blueprint: EntityBlueprint): EntityBl
   return { ...rest, emitters: getBlueprintEmitters(blueprint) }
 }
 
+export function createBlueprintCopy(blueprint: EntityBlueprint): EntityBlueprint {
+  return {
+    ...structuredClone(blueprint),
+    id: crypto.randomUUID(),
+    name: `${blueprint.name} (복사)`,
+    updatedAt: Date.now(),
+  }
+}
+
 export function normalizeBlueprintVisual(visual: EntityBlueprint['visual'] = {}): NonNullable<EntityBlueprint['visual']> {
   const legacySprite = String(visual.sprite ?? '')
   const directionalSprite = legacySprite === 'needle'

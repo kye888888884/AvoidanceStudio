@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createServer } from 'vite'
 
 let server, Player, BulletPool, AvoidanceEngine, ActorWorld, BackgroundManager, CameraFX, PlatformManager, SpriteManager, SfxManager, AudioTimeline, MusicAnalyzer, EmitterManager, demoTimeline, validateProject, normalizeProjectBackgrounds, normalizeBlueprintVisual, sortMarkersByTime, deriveEmitterTimelineSpans
-let nextRaf = 0, getBlueprintEmitters, normalizeBlueprintEmitters
+let nextRaf = 0, createBlueprintCopy, getBlueprintEmitters, normalizeBlueprintEmitters
 const context = new Proxy({}, { get: (target, key) => target[key] ?? (() => {}), set: (target, key, value) => (target[key] = value, true) })
 const canvas = () => ({ width: 800, height: 608, getContext: () => context })
 
@@ -28,7 +28,7 @@ before(async () => {
   ;({ validateProject } = await server.ssrLoadModule('/src/types/timeline.ts'))
   ;({ normalizeProjectBackgrounds } = await server.ssrLoadModule('/src/types/timeline.ts'))
   ;({ normalizeBlueprintVisual } = await server.ssrLoadModule('/src/types/blueprint.ts'))
-  ;({ getBlueprintEmitters, normalizeBlueprintEmitters } = await server.ssrLoadModule('/src/types/blueprint.ts'))
+  ;({ createBlueprintCopy, getBlueprintEmitters, normalizeBlueprintEmitters } = await server.ssrLoadModule('/src/types/blueprint.ts'))
   ;({ sortMarkersByTime } = await server.ssrLoadModule('/src/types/timeline.ts'))
 })
 after(async () => { await server.close() })
@@ -147,6 +147,32 @@ test('multiple emitters stay independently controllable and legacy emitters norm
   futureWorld.spawn({ blueprintId: 'future-source', instanceId: 'future-source-1', x: 400, y: 200 })
   futureWorld.step50fps()
   assert.equal([...futureWorld.actors.values()].filter(actor => actor.id === 'target').length, 2)
+})
+
+test('blueprint copies deeply isolate ranges, emitters, layouts and behavior steps', () => {
+  const original = {
+    id: 'copy-source', name: 'Source', spinSpeed: { min: 1, max: 4 }, spinRandomSign: true,
+    keepAliveOffscreen: true, bounceDelayTicks: { min: 2, max: 5 },
+    emitters: [{
+      id: 'emitter-a', name: 'A', enabled: false, spawnBlueprintId: 'target',
+      pattern: 'ring', intervalTicks: { min: 2, max: 8 }, count: 4, speed: 3,
+      armLayout: { enabled: true, armCount: 6, bulletsPerArm: 2, spacing: 9, startRadius: 12 },
+    }],
+    modules: [{ type: 'Timeline', steps: [{ atTick: 2, patch: { tint: '#ffffff', nested: { value: 1 } } }] }],
+  }
+  const copy = createBlueprintCopy(original)
+  assert.notEqual(copy.id, original.id)
+  assert.equal(copy.name, 'Source (복사)')
+  assert.deepEqual(copy.emitters, original.emitters)
+  assert.deepEqual(copy.spinSpeed, original.spinSpeed)
+  copy.emitters[0].intervalTicks.min = 99
+  copy.emitters[0].armLayout.spacing = 99
+  copy.modules[0].steps[0].patch.nested.value = 99
+  copy.bounceDelayTicks.min = 99
+  assert.equal(original.emitters[0].intervalTicks.min, 2)
+  assert.equal(original.emitters[0].armLayout.spacing, 9)
+  assert.equal(original.modules[0].steps[0].patch.nested.value, 1)
+  assert.equal(original.bounceDelayTicks.min, 2)
 })
 
 test('Gravity accumulates with a Linear module regardless of their configured order', () => {

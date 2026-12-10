@@ -13,7 +13,7 @@ import type { BackgroundAsset, BackgroundManager } from './engine/BackgroundMana
 import type { SpriteManager } from './engine/SpriteManager'
 import { tilesetRegistry } from './engine/TilesetRegistry'
 import { demoTimeline } from './presets/demoTimeline'
-import { getBlueprintEmitters, normalizeBlueprintEmitters, normalizeBlueprintVisual } from './types/blueprint'
+import { createBlueprintCopy, getBlueprintEmitters, normalizeBlueprintEmitters, normalizeBlueprintVisual } from './types/blueprint'
 import type { EntityBlueprint } from './types/blueprint'
 import { createDefaultArenaBlocks, DEFAULT_MARKER_COLOR, MARKER_COLOR_PALETTE, sortMarkersByTime, validateProject } from './types/timeline'
 import { normalizeProjectBackgrounds } from './types/timeline'
@@ -66,7 +66,7 @@ function App() {
   const setNotice = (message: string) => {
     const type: ToastType = /실패|수 없습니다|못했습니다|오류/.test(message) ? 'error'
       : /주의|건너뛰|경계/.test(message) ? 'warning'
-        : /완료|저장했습니다|불러왔습니다|추가했습니다|복사됨|붙여넣기 완료/.test(message) ? 'success' : 'info'
+        : /완료|저장했습니다|불러왔습니다|추가했습니다|복사됨|복제됨|붙여넣기 완료/.test(message) ? 'success' : 'info'
     pushToast(message, type)
   }
   const [playing, setPlaying] = useState(false)
@@ -93,6 +93,7 @@ function App() {
   const [recentlyAddedMarkerId, setRecentlyAddedMarkerId] = useState<string | null>(null)
   const markerFlashTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const addMarkerRef = useRef<() => void>(() => {})
+  const duplicateBlueprintRef = useRef<() => void>(() => {})
   const [loopRange, setLoopRange] = useState<AudioLoopRange | null>(null)
   const [rangeSelection, setRangeSelection] = useState<TimelineRange | null>(null)
   const [rangeMoveOffset, setRangeMoveOffset] = useState('0.5')
@@ -591,6 +592,11 @@ function App() {
         if (copiedMarkersRef.current.length) { e.preventDefault(); pasteCopiedMarkers() }
         return
       }
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && !textInputFocused && e.code === 'KeyD') {
+        e.preventDefault()
+        if (!e.repeat) duplicateBlueprintRef.current()
+        return
+      }
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey &&
           (e.code === 'ArrowLeft' || e.code === 'ArrowRight') &&
           (previewWrap.current?.contains(active) || timelineDock.current?.contains(active)) &&
@@ -903,6 +909,23 @@ function App() {
       setNotice(`오브젝트를 추가할 수 없습니다: ${error instanceof Error ? error.message : String(error)}`)
     }
   }, [updateProject])
+  const duplicateBlueprint = useCallback((blueprint: EntityBlueprint) => {
+    const current = projectRef.current
+    const duplicate = createBlueprintCopy(blueprint)
+    try {
+      updateProject({ ...current, blueprints: [...(current.blueprints ?? []), duplicate] })
+      setSelectedBlueprintId(duplicate.id)
+      setInspectorTab('blueprints')
+      setInspectorPanelOpen(true)
+      setNotice(`"${blueprint.name}" 복제됨`)
+    } catch (error) {
+      setNotice(`오브젝트를 복제할 수 없습니다: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }, [updateProject])
+  duplicateBlueprintRef.current = () => {
+    const blueprint = projectRef.current.blueprints?.find(item => item.id === selectedBlueprintId)
+    if (blueprint) duplicateBlueprint(blueprint)
+  }
   const updateBlueprint = useCallback((blueprint: EntityBlueprint) => {
     const current = projectRef.current
     if (!current.blueprints?.some(item => item.id === blueprint.id)) return
@@ -1650,7 +1673,7 @@ function App() {
             <ObjectLibraryPanel
               blueprints={project.blueprints ?? []} spriteManager={spriteManager} markers={project.markers} project={project} selectedMarker={selected}
               selectedId={selectedBlueprintId} onSelect={setSelectedBlueprintId}
-              onCreate={createBlueprint} onUpdate={updateBlueprint} onPlace={placeBlueprint}
+              onCreate={createBlueprint} onDuplicate={duplicateBlueprint} onUpdate={updateBlueprint} onPlace={placeBlueprint}
               onDelete={deleteBlueprint} onAddObjects={addBlueprints} />
           </div>
           <div className="inspector-tab-panel" style={{ display: inspectorTab === 'blocks' ? 'flex' : 'none' }}>
