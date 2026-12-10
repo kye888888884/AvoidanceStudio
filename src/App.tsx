@@ -887,6 +887,15 @@ function App() {
       setEditError('')
     } catch (error) { setEditError(error instanceof Error ? error.message : String(error)) }
   }, [selectedId, updateProject])
+  const updateMarkerName = useCallback((name: string) => {
+    const markerName = name.trim() || '마커'
+    const next = structuredClone(projectRef.current)
+    const marker = next.markers.find(item => item.id === selectedId)
+    if (!marker || marker.name === markerName) return
+    marker.name = markerName
+    try { updateProject(next) }
+    catch (error) { setEditError(error instanceof Error ? error.message : String(error)) }
+  }, [selectedId, updateProject])
   const createBlueprint = useCallback(() => {
     const blueprint: EntityBlueprint = {
       id: crypto.randomUUID(),
@@ -1651,7 +1660,7 @@ function App() {
                 if (marker) selectMarker(marker)
               }} />
             : <>
-          <div className="marker-title"><div className="marker-symbol">◆</div><div><span>SELECTED MARKER · {timecode(selected.timeSec)}</span><h2>{selected.name}</h2></div>
+          <div className="marker-title"><div className="marker-symbol">◆</div><div><span>SELECTED MARKER · {timecode(selected.timeSec)}</span></div>
             <input aria-label="마커 색상 선택" type="color" value={selected.color ?? '#5eead4'}
               onChange={event => updateMarkerColors([selected.id], event.target.value)} />
             <button type="button" onClick={copySelectedMarkers}>복사</button>
@@ -1662,6 +1671,7 @@ function App() {
           </div>
           <MarkerEditor marker={selected} markers={project.markers} assets={backgroundAssets}
             blueprints={project.blueprints ?? []} emitterDefs={project.emitterDefs ?? []}
+            onNameChange={updateMarkerName}
             onEventsChange={updateMarkerEvents}
             onTestEvent={testSelectedMarkerEvent}
             onOpenBlueprint={openBlueprintFromMarker} />

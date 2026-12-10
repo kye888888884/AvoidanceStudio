@@ -14,6 +14,7 @@ interface MarkerEditorProps {
   assets: BackgroundAsset[]
   blueprints: EntityBlueprint[]
   emitterDefs: EmitterDefinition[]
+  onNameChange: (name: string) => void
   onEventsChange: (events: TimelineEvent[]) => void
   onTestEvent: (offsetSec: number) => void
   onOpenBlueprint: (id: string) => void
@@ -197,7 +198,7 @@ export function SelectedMarkerList({ markers, blueprints, onSelectSingleMarker }
 }
 
 export const MarkerEditor = memo(function MarkerEditor({
-  marker, markers, assets, blueprints, emitterDefs, onEventsChange, onTestEvent, onOpenBlueprint,
+  marker, markers, assets, blueprints, emitterDefs, onNameChange, onEventsChange, onTestEvent, onOpenBlueprint,
 }: MarkerEditorProps) {
   const updateEvent = (index: number, patch: Partial<TimelineEvent>) => {
     onEventsChange(marker.events.map((event, eventIndex) => {
@@ -351,6 +352,11 @@ export const MarkerEditor = memo(function MarkerEditor({
   }
 
   return <>
+    <div className="marker-name-editor">
+      <label>마커 이름
+        <CommitTextInput aria-label="마커 이름" maxLength={80} value={marker.name} onCommit={onNameChange} />
+      </label>
+    </div>
     <section className="event-class-settings">
       <div className="event-list-heading">
         <strong>타임라인 이벤트</strong>

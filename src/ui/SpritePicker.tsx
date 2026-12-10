@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { SpriteManager, SpriteKey } from '../engine/SpriteManager'
 
 const spriteOptions: Array<{ key: string; label: string }> = [
@@ -160,7 +161,7 @@ export function SpritePicker({
           setOpen(value => !value)
         }}>스프라이트 선택 ▾</button>
     </div>
-    {open && position && <div ref={popover} className="sprite-picker-popover"
+    {open && position && createPortal(<div ref={popover} className="sprite-picker-popover"
       style={{ left: position.left, top: position.top }}>
       <div className="sprite-picker-grid">
         {spriteOptions.map(option => <button type="button" key={option.key}
@@ -180,6 +181,6 @@ export function SpritePicker({
           <small>{option.label}</small>
         </button>)}
       </div>
-    </div>}
+    </div>, document.body)}
   </div>
 }

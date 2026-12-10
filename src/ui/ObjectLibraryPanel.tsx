@@ -217,7 +217,6 @@ export const ObjectLibraryPanel = memo(function ObjectLibraryPanel({
   blueprints, spriteManager, markers, project, selectedMarker, selectedId, onSelect, onCreate, onDuplicate, onUpdate, onDelete, onPlace, onAddObjects,
 }: BlueprintLibraryPanelProps) {
   const [newModule, setNewModule] = useState<ModuleType>('Linear')
-  const [nameDraft, setNameDraft] = useState('')
   const [editError, setEditError] = useState('')
   const [deleteCandidate, setDeleteCandidate] = useState<EntityBlueprint | null>(null)
   const [deleteReferences, setDeleteReferences] = useState<BlueprintReference[]>([])
@@ -256,9 +255,6 @@ export const ObjectLibraryPanel = memo(function ObjectLibraryPanel({
       // Sorting remains available when storage is unavailable.
     }
   }, [sortBy])
-  useEffect(() => {
-    setNameDraft(selected?.name ?? '')
-  }, [selected?.id, selected?.name])
   useEffect(() => {
     const firstId = selectedBase ? getBlueprintEmitters(selectedBase)[0]?.id ?? '' : ''
     setActiveEmitterId(firstId)
@@ -313,12 +309,6 @@ export const ObjectLibraryPanel = memo(function ObjectLibraryPanel({
     onUpdate({ ...selectedBase, emitter: emitters[0], emitters })
     setActiveEmitterId(emitters[0]?.id ?? '')
     setExpandedEmitterId(emitters[0]?.id ?? '')
-  }
-  const commitName = () => {
-    if (!selected) return
-    const name = nameDraft.trim() || `오브젝트 ${Math.max(1, blueprints.findIndex(blueprint => blueprint.id === selected.id) + 1)}`
-    setNameDraft(name)
-    if (name !== selected.name) update({ name })
   }
   const updateVisual = (key: string, value: string | number | boolean | NumberOrRange | undefined) => {
     if (!selected) return
@@ -461,7 +451,12 @@ export const ObjectLibraryPanel = memo(function ObjectLibraryPanel({
 
     {selected ? <section className="blueprint-editor">
       <div className="blueprint-editor-heading">
-        <div><strong><span className={`object-category-badge ${objectCategory(selected)}`}>{categoryLabel(selected)}</span> {selected.name}</strong><small>{selected.id}</small></div>
+        <div><strong><span className={`object-category-badge ${objectCategory(selected)}`}>{categoryLabel(selected)}</span></strong>
+          <CommitInput aria-label="오브젝트 이름" maxLength={80} value={selected.name} onCommit={value => {
+            const name = value.trim() || `오브젝트 ${Math.max(1, blueprints.findIndex(blueprint => blueprint.id === selected.id) + 1)}`
+            if (name !== selected.name) update({ name })
+          }} />
+          <small>{selected.id}</small></div>
         <div className="blueprint-editor-actions">
           <button type="button" title="오브젝트 복제 (Ctrl+Shift+D)" onClick={() => onDuplicate(selected)}>복제</button>
           <button type="button" className="blueprint-delete" onClick={() => requestDelete(selected)}>삭제</button>
@@ -470,12 +465,6 @@ export const ObjectLibraryPanel = memo(function ObjectLibraryPanel({
 
       <fieldset>
         <legend>① 기본 및 외형 · visual</legend>
-        <label>이름<input value={nameDraft} maxLength={80}
-          onChange={event => setNameDraft(event.target.value)}
-          onBlur={commitName}
-          onKeyDown={event => {
-            if (event.key === 'Enter') event.currentTarget.blur()
-          }} /></label>
         <div className="object-category-toggle" role="group" aria-label="오브젝트 종류">
           <button type="button" className={objectCategory(selected) === 'bullet' ? 'active' : ''}
             aria-pressed={objectCategory(selected) === 'bullet'}
