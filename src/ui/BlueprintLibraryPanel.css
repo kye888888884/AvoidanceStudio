@@ -55,6 +55,13 @@
 .emitter-card .blueprint-checkbox { margin: 0; white-space: nowrap; }
 .emitter-card input[type="text"] { min-width: 0; flex: 1; }
 .emitter-card button { flex: 0 0 auto; padding: 3px 5px; font-size: 8px; }
+.custom-offset-editor { display: grid; gap: 6px; margin: 6px 0; padding: 7px; border: 1px solid #344254; border-radius: 4px; background: #141c28; }
+.custom-offset-presets { display: flex; flex-wrap: wrap; gap: 4px; }
+.custom-offset-presets button, .custom-offset-editor > button { padding: 4px 6px; border: 1px solid #456b64; border-radius: 4px; background: #263d3b; color: #b6ecdc; font-size: 8px; }
+.custom-offset-point { display: grid; grid-template-columns: auto repeat(3, minmax(0, 1fr)) auto; align-items: end; gap: 5px; }
+.custom-offset-point small { padding-bottom: 7px; color: #8fa0b4; }
+.custom-offset-point label { min-width: 0; display: flex; flex-direction: column; gap: 3px; color: #9ba8ba; font-size: 8px; }
+.custom-offset-point > button { height: 24px; border: 1px solid #67404b; border-radius: 4px; background: #3a252e; color: #f0a2ad; }
 .blueprint-modules { display: flex; flex-direction: column; gap: 6px; }
 .blueprint-module-card, .blueprint-attachment-card { min-width: 0; padding: 7px; border: 1px solid #344254; border-radius: 5px; background: #202a38; }
 .blueprint-module-card header, .blueprint-attachment-card header { margin-bottom: 6px; }

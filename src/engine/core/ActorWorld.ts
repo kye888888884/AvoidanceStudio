@@ -459,22 +459,33 @@ export class ActorWorld {
       if (!config || !state?.enabled || (emitterId && state.id !== emitterId)) continue
       const spawnBlueprintId = state.spawnBlueprintIdOverride ?? config.spawnBlueprintId
       if (!spawnBlueprintId) continue
-      const armLayout = config.armLayout?.enabled ? config.armLayout : undefined
+      const customOffsets = config.customOffsets?.enabled && config.customOffsets.points?.length
+        ? config.customOffsets
+        : undefined
+      const armLayout = customOffsets ? undefined : config.armLayout?.enabled ? config.armLayout : undefined
       const armCount = armLayout ? Math.max(1, Math.floor(armLayout.armCount)) : 0
       const bulletsPerArm = armLayout ? Math.max(1, Math.floor(armLayout.bulletsPerArm)) : 0
-      const count = armLayout ? armCount * bulletsPerArm
+      const customScale = customOffsets
+        ? resolveNumberOrRange(customOffsets.scale, 1, this.rng)
+        : 1
+      const count = customOffsets ? customOffsets.points!.length : armLayout ? armCount * bulletsPerArm
         : Math.max(1, Math.min(1000, Math.floor(state.countOverride ?? config.count)))
       const spreadDeg = state.spreadDegOverride ?? config.spreadDeg ?? 0
       const angleOffset = state.angleOffsetOverride ?? config.angle
       const speed = state.speedOverride ?? config.speed
       const spawnArea = config.spawnArea?.enabled ? config.spawnArea : undefined
       const player = this.getPlayerPosition()
-      const originX = config.spawnRelativeToPlayerPos ? player.x : emitter.x
-      const originY = config.spawnRelativeToPlayerPos ? player.y : emitter.y
+      const originX = customOffsets && config.attachToParent
+        ? emitter.x
+        : config.spawnRelativeToPlayerPos ? player.x : emitter.x
+      const originY = customOffsets && config.attachToParent
+        ? emitter.y
+        : config.spawnRelativeToPlayerPos ? player.y : emitter.y
       const burstOffset = spawnArea?.randomMode === 'per_burst'
         ? sampleSpawnAreaOffset(spawnArea, this.rng)
         : { x: 0, y: 0 }
       for (let index = 0; index < count; index++) {
+        const customPoint = customOffsets?.points?.[index]
         const armIdx = armLayout ? Math.floor(index / bulletsPerArm) : 0
         const stepIdx = armLayout ? index % bulletsPerArm : 0
         const armAngle = armLayout ? (360 / armCount) * armIdx : 0
@@ -485,18 +496,36 @@ export class ActorWorld {
         const offset = spawnArea
           ? spawnArea.randomMode === 'per_burst' ? burstOffset : sampleSpawnAreaOffset(spawnArea, this.rng)
           : { x: 0, y: 0 }
+        const customRotationDeg = customOffsets?.rotateWithParent !== false && customOffsets
+          ? emitter.spinAngleDeg
+          : 0
+        const customRotation = customRotationDeg * Math.PI / 180
+        const localOffsetX = customPoint ? customPoint.dx * customScale + offset.x : 0
+        const localOffsetY = customPoint ? customPoint.dy * customScale + offset.y : 0
+        const rotatedOffsetX = customOffsets && !config.attachToParent
+          ? localOffsetX * Math.cos(customRotation) - localOffsetY * Math.sin(customRotation)
+          : localOffsetX
+        const rotatedOffsetY = customOffsets && !config.attachToParent
+          ? localOffsetX * Math.sin(customRotation) + localOffsetY * Math.cos(customRotation)
+          : localOffsetY
         const baseAngle = resolveNumberOrRange(angleOffset, 0, this.rng) +
-          emitter.ageTicks * (config.spinSpeed ?? 0)
+          emitter.ageTicks * (config.spinSpeed ?? 0) + customRotationDeg
         const angle = baseAngle + armAngle
         const attachedRad = (angle + emitter.spinAngleDeg) * Math.PI / 180
         const spawnX = originX + offset.x +
-          (armLayout ? Math.cos(attachedRad) * localRadius : 0)
+          (customPoint
+            ? rotatedOffsetX - offset.x
+            : armLayout ? Math.cos(attachedRad) * localRadius : 0)
         const spawnY = originY + offset.y +
-          (armLayout ? Math.sin(attachedRad) * localRadius : 0)
+          (customPoint
+            ? rotatedOffsetY - offset.y
+            : armLayout ? Math.sin(attachedRad) * localRadius : 0)
         const aimedAngle = config.angleRelativeToPlayer || config.pattern === 'aimed'
           ? this.angleTowardPlayer(spawnX, spawnY, player, 10)
           : 0
-        const distributed = armLayout ? 0 : count > 1 && spreadDeg > 0
+        const distributed = customPoint?.angleDeg !== undefined
+          ? customPoint.angleDeg
+          : armLayout ? 0 : count > 1 && spreadDeg > 0
           ? (index / (count - 1) - 0.5) * spreadDeg
           : config.pattern === 'ring' || config.pattern === 'polygon'
           ? index * 360 / count
@@ -514,15 +543,28 @@ export class ActorWorld {
         if (!bullet) continue
         if (config.attachToParent) {
           bullet.parentId = emitter.instanceId
-          bullet.localRadius = localRadius
-          bullet.localAngleDeg = angle
+          if (customPoint) {
+            bullet.usesLocalOffset = true
+            bullet.localOffsetX = localOffsetX
+            bullet.localOffsetY = localOffsetY
+            bullet.localOffsetRotateWithParent = customOffsets?.rotateWithParent !== false
+            bullet.localRadius = Math.hypot(localOffsetX, localOffsetY)
+            bullet.localAngleDeg = Math.atan2(localOffsetY, localOffsetX) * 180 / Math.PI
+          } else {
+            bullet.localRadius = localRadius
+            bullet.localAngleDeg = angle
+          }
           bullet.parent = emitter
           emitter.children.push(bullet)
           bullet.hspeed = 0
           bullet.vspeed = 0
           bullet.speed = 0
-          bullet.x = emitter.x + Math.cos(attachedRad) * localRadius
-          bullet.y = emitter.y + Math.sin(attachedRad) * localRadius
+          if (customPoint) {
+            bullet.syncToAttachedParent(emitter)
+          } else {
+            bullet.x = emitter.x + Math.cos(attachedRad) * localRadius
+            bullet.y = emitter.y + Math.sin(attachedRad) * localRadius
+          }
         } else {
           bullet.setLinearVelocity(resolveNumberOrRange(speed, 0, this.rng), bulletAngle)
         }

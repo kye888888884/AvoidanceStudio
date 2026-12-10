@@ -103,8 +103,10 @@ test('director exposes blueprint composition tools and normalizes modern actor e
   assert.ok(blueprintProperties.emitter.properties.attachToParent)
   assert.ok(blueprintProperties.emitter.properties.emitOnceOnSpawn)
   assert.ok(blueprintProperties.emitter.properties.armLayout.properties.startRadius)
+  assert.ok(blueprintProperties.emitter.properties.customOffsets.properties.points.items.properties.dx)
   assert.ok(blueprintProperties.emitters.items.properties.id)
   assert.ok(blueprintProperties.emitters.items.properties.enabled)
+  assert.ok(blueprintProperties.emitters.items.properties.customOffsets.properties.rotateWithParent)
   const visualSchema = blueprintSchema.properties.blueprint.properties.visual.properties
   assert.ok(visualSchema.sprite.enum.includes('cherry'))
   for (const sprite of ['cherry_glow_cyan', 'cherry_red', 'cherry_outline_white']) {

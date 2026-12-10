@@ -175,6 +175,39 @@ test('blueprint copies deeply isolate ranges, emitters, layouts and behavior ste
   assert.equal(original.bounceDelayTicks.min, 2)
 })
 
+test('custom emitter offsets override arm layouts and attached points rotate deterministically', () => {
+  const world = new ActorWorld()
+  world.setBlueprints([
+    { id: 'custom-bullet', name: 'Custom bullet', modules: [] },
+    {
+      id: 'custom-source', name: 'Custom source', spinSpeed: 90, modules: [],
+      emitter: {
+        spawnBlueprintId: 'custom-bullet', pattern: 'ring', intervalTicks: 20, count: 8, speed: 0,
+        attachToParent: true, emitOnceOnSpawn: true,
+        armLayout: { enabled: true, armCount: 4, bulletsPerArm: 2, spacing: 10, startRadius: 10 },
+        customOffsets: {
+          enabled: true, scale: 2, rotateWithParent: true,
+          points: [{ dx: 20, dy: 0 }, { dx: 0, dy: 30, angleDeg: 90 }],
+        },
+      },
+    },
+  ])
+  world.spawn({ blueprintId: 'custom-source', instanceId: 'custom-source-1', x: 400, y: 200 })
+  const bullets = () => [...world.actors.values()].filter(actor => actor.id === 'custom-bullet')
+  assert.equal(bullets().length, 2)
+  assert.deepEqual(bullets().map(actor => [actor.x, actor.y]), [[440, 200], [400, 260]])
+  const snapshot = world.createSnapshot()
+
+  world.step50fps()
+  assert.deepEqual(bullets().map(actor => [Math.round(actor.x), Math.round(actor.y)]), [[400, 240], [340, 200]])
+  world.step50fps()
+  const expected = bullets().map(actor => [Math.round(actor.x), Math.round(actor.y)])
+  world.restoreSnapshot(snapshot)
+  world.step50fps()
+  world.step50fps()
+  assert.deepEqual(bullets().map(actor => [Math.round(actor.x), Math.round(actor.y)]), expected)
+})
+
 test('Gravity accumulates with a Linear module regardless of their configured order', () => {
   for (const modules of [
     [

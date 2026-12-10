@@ -87,6 +87,10 @@ export class Actor {
   parentId: string | null = null
   localRadius = 0
   localAngleDeg = 0
+  usesLocalOffset = false
+  localOffsetX = 0
+  localOffsetY = 0
+  localOffsetRotateWithParent = true
   emittedOnceOnSpawn = false
   emitter?: EmitterConfig
   emitterConfigs: EmitterConfig[]
@@ -126,6 +130,8 @@ export class Actor {
       emitterStates: this.emitterStates.map(state => ({ ...state })),
       spinSpeedDeg: this.spinSpeedDeg, spinAngleDeg: this.spinAngleDeg,
       parentId: this.parentId, localRadius: this.localRadius, localAngleDeg: this.localAngleDeg,
+      usesLocalOffset: this.usesLocalOffset, localOffsetX: this.localOffsetX,
+      localOffsetY: this.localOffsetY, localOffsetRotateWithParent: this.localOffsetRotateWithParent,
       emittedOnceOnSpawn: this.emittedOnceOnSpawn,
       previousY: this.previousY, dx: this.dx, dy: this.dy, active: this.active, alpha: this.alpha,
       blinkPeriodTicks: this.blinkPeriodTicks, bounceEnabled: this.bounceEnabled,
@@ -377,6 +383,12 @@ export class Actor {
   }
 
   syncToAttachedParent(parent: Actor) {
+    if (this.usesLocalOffset) {
+      const radians = (this.localOffsetRotateWithParent ? parent.spinAngleDeg : 0) * Math.PI / 180
+      this.x = parent.x + this.localOffsetX * Math.cos(radians) - this.localOffsetY * Math.sin(radians)
+      this.y = parent.y + this.localOffsetX * Math.sin(radians) + this.localOffsetY * Math.cos(radians)
+      return
+    }
     const rad = (this.localAngleDeg + parent.spinAngleDeg) * Math.PI / 180
     this.x = parent.x + Math.cos(rad) * this.localRadius
     this.y = parent.y + Math.sin(rad) * this.localRadius

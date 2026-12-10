@@ -434,6 +434,13 @@ const validSpawnArea = (value: unknown) => object(value) &&
   ['per_burst', 'per_bullet'].includes(String(value.randomMode)) &&
   ['minX', 'maxX', 'minY', 'maxY', 'radius'].every(key => finite(value[key])) &&
   Number(value.radius) >= 0
+const validCustomOffsets = (value: unknown) => object(value) &&
+  (value.enabled === undefined || typeof value.enabled === 'boolean') &&
+  (value.points === undefined || Array.isArray(value.points) && value.points.length <= 1000 &&
+    value.points.every(point => object(point) && finite(point.dx) && finite(point.dy) &&
+      (point.angleDeg === undefined || finite(point.angleDeg)))) &&
+  (value.scale === undefined || validNumberRange(value.scale, 0, 1000)) &&
+  (value.rotateWithParent === undefined || typeof value.rotateWithParent === 'boolean')
 const validEmitterConfig = (value: unknown, requireId: boolean) => {
   if (!object(value) ||
       requireId && (typeof value.id !== 'string' || !value.id.trim()) ||
@@ -455,6 +462,7 @@ const validEmitterConfig = (value: unknown, requireId: boolean) => {
         !finite(value.armLayout.bulletsPerArm) || !Number.isInteger(value.armLayout.bulletsPerArm) || value.armLayout.bulletsPerArm < 1 ||
         !finite(value.armLayout.spacing) || value.armLayout.spacing < 0 ||
         !finite(value.armLayout.startRadius) || value.armLayout.startRadius < 0) ||
+      value.customOffsets !== undefined && !validCustomOffsets(value.customOffsets) ||
       !optionalFinite(value, ['spreadDeg', 'spinSpeed']) ||
       value.bulletTag !== undefined && typeof value.bulletTag !== 'string' ||
       value.spawnArea !== undefined && !validSpawnArea(value.spawnArea)) return false
@@ -650,6 +658,7 @@ export function validateProject(value: unknown): asserts value is TimelineProjec
           !finite(blueprint.emitter.armLayout.startRadius) || blueprint.emitter.armLayout.startRadius < 0)) ||
         !optionalFinite(blueprint.emitter, ['spreadDeg', 'spinSpeed']) ||
         (blueprint.emitter.bulletTag !== undefined && typeof blueprint.emitter.bulletTag !== 'string') ||
+        (blueprint.emitter.customOffsets !== undefined && !validCustomOffsets(blueprint.emitter.customOffsets)) ||
         (blueprint.emitter.spawnArea !== undefined && !validSpawnArea(blueprint.emitter.spawnArea)))) {
       throw new Error(`오브젝트 ${blueprint.name}의 Emitter 설정이 올바르지 않습니다.`)
     }

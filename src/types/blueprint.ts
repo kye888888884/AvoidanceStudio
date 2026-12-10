@@ -116,6 +116,12 @@ export interface EmitterConfig {
     spacing: number
     startRadius: number
   }
+  customOffsets?: {
+    enabled?: boolean
+    points?: Array<{ dx: number; dy: number; angleDeg?: number }>
+    scale?: NumberOrRange
+    rotateWithParent?: boolean
+  }
   bulletTag?: string
   spawnArea?: {
     enabled: boolean

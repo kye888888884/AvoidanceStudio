@@ -231,6 +231,15 @@ const entityBlueprintSchema = objectSchema({
       enabled: { type: 'boolean' }, armCount: numberSchema, bulletsPerArm: numberSchema,
       spacing: numberSchema, startRadius: numberSchema,
     }, ['enabled', 'armCount', 'bulletsPerArm', 'spacing', 'startRadius']),
+    customOffsets: objectSchema({
+      enabled: { type: 'boolean' },
+      points: {
+        type: 'array',
+        items: objectSchema({ dx: numberSchema, dy: numberSchema, angleDeg: numberSchema }, ['dx', 'dy']),
+      },
+      scale: numberOrRangeSchema,
+      rotateWithParent: { type: 'boolean' },
+    }),
     spawnRelativeToPlayerPos: { type: 'boolean' },
     angleRelativeToPlayer: { type: 'boolean' },
     spawnArea: objectSchema({
@@ -254,6 +263,15 @@ const entityBlueprintSchema = objectSchema({
         enabled: { type: 'boolean' }, armCount: numberSchema, bulletsPerArm: numberSchema,
         spacing: numberSchema, startRadius: numberSchema,
       }, ['enabled', 'armCount', 'bulletsPerArm', 'spacing', 'startRadius']),
+      customOffsets: objectSchema({
+        enabled: { type: 'boolean' },
+        points: {
+          type: 'array',
+          items: objectSchema({ dx: numberSchema, dy: numberSchema, angleDeg: numberSchema }, ['dx', 'dy']),
+        },
+        scale: numberOrRangeSchema,
+        rotateWithParent: { type: 'boolean' },
+      }),
       spawnRelativeToPlayerPos: { type: 'boolean' }, angleRelativeToPlayer: { type: 'boolean' },
       spawnArea: objectSchema({
         enabled: { type: 'boolean' }, shape: { type: 'string', enum: ['rect', 'circle'] },
@@ -498,7 +516,7 @@ export const avoidanceTools = [
   },
   {
     name: 'upsert_blueprint',
-    description: '오브젝트를 생성하거나 수정합니다. 수치 필드는 고정 숫자 또는 {min,max} 랜덤 범위를 지원하며 SeededRng로 결정론적으로 추출됩니다. spinSpeed는 자체 °/틱 회전, spinRandomSign은 생성 시 회전 방향을 무작위 선택합니다. bounceDelayTicks는 생성 뒤 블럭 튕김을 시작할 때까지 기다릴 정수 틱 수입니다(기본 0). 기존 단일 emitter와 함께 emitters 배열의 각 항목에 고유 id, name, enabled를 지정해 다중 발사기를 설정할 수 있습니다. 각 발사기는 attachToParent, emitOnceOnSpawn, armLayout, spawnArea 옵션을 지원하며, 기존 keepAliveOffscreen, speedPulse, bounce 및 visual 설정도 유지됩니다.',
+    description: '오브젝트를 생성하거나 수정합니다. 수치 필드는 고정 숫자 또는 {min,max} 랜덤 범위를 지원하며 SeededRng로 결정론적으로 추출됩니다. spinSpeed는 자체 °/틱 회전, spinRandomSign은 생성 시 회전 방향을 무작위 선택합니다. bounceDelayTicks는 생성 뒤 블럭 튕김을 시작할 때까지 기다릴 정수 틱 수입니다(기본 0). 기존 단일 emitter와 함께 emitters 배열의 각 항목에 고유 id, name, enabled를 지정해 다중 발사기를 설정할 수 있습니다. customOffsets.enabled를 켜면 points의 dx/dy/angleDeg 좌표 배열로 임의 도형 배치를 만들고 scale과 rotateWithParent를 설정합니다. 각 발사기는 attachToParent, emitOnceOnSpawn, armLayout, spawnArea 옵션도 지원하며, 기존 keepAliveOffscreen, speedPulse, bounce 및 visual 설정도 유지됩니다.',
     parametersJsonSchema: objectSchema({ blueprint: entityBlueprintSchema }, ['blueprint']),
   },
   {

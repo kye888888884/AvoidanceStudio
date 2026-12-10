@@ -274,6 +274,27 @@ export const ObjectLibraryPanel = memo(function ObjectLibraryPanel({
       onUpdate({ ...selectedBase, ...patch })
     }
   }
+  const updateEmitterCustomOffsets = (patch: Partial<NonNullable<EmitterConfig['customOffsets']>>) => {
+    if (!selected?.emitter) return
+    update({
+      emitter: {
+        ...selected.emitter,
+        customOffsets: { ...selected.emitter.customOffsets, ...patch },
+      },
+    })
+  }
+  const fillCustomOffsetPreset = (preset: 'pentagon' | 'star' | 'ring') => {
+    const pointCount = preset === 'pentagon' ? 5 : preset === 'star' ? 10 : 12
+    const points = Array.from({ length: pointCount }, (_, index) => {
+      const angle = -Math.PI / 2 + index * Math.PI * 2 / pointCount
+      const radius = preset === 'star' && index % 2 === 1 ? 36 : 80
+      return {
+        dx: Math.round(Math.cos(angle) * radius),
+        dy: Math.round(Math.sin(angle) * radius),
+      }
+    })
+    updateEmitterCustomOffsets({ enabled: true, points })
+  }
   const addEmitter = (source?: EmitterConfig) => {
     if (!selectedBase) return
     const emitters = selectedEmitters.length ? selectedEmitters : []
@@ -647,6 +668,56 @@ export const ObjectLibraryPanel = memo(function ObjectLibraryPanel({
               value={selected.emitter.armLayout.startRadius}
               onCommit={value => update({ emitter: { ...selected.emitter!,
                 armLayout: { ...selected.emitter!.armLayout!, startRadius: Math.max(0, value) } } })} /></label>
+          </div>}
+          <label className="blueprint-checkbox"><input type="checkbox"
+            checked={selected.emitter?.customOffsets?.enabled ?? false}
+            onChange={event => updateEmitterCustomOffsets({ enabled: event.target.checked })} />
+            커스텀 좌표/도형 배치 (customOffsets)</label>
+          {selected.emitter?.customOffsets?.enabled && <div className="custom-offset-editor">
+            <div className="custom-offset-presets">
+              <button type="button" onClick={() => fillCustomOffsetPreset('pentagon')}>오각형</button>
+              <button type="button" onClick={() => fillCustomOffsetPreset('star')}>별</button>
+              <button type="button" onClick={() => fillCustomOffsetPreset('ring')}>원형 링</button>
+            </div>
+            <div className="blueprint-number-grid">
+              <RandomizableNumberInput label="전체 크기 배율" value={selected.emitter.customOffsets.scale}
+                defaultValue={1} min={0} max={1000} step={0.1}
+                onCommit={value => updateEmitterCustomOffsets({ scale: value })} />
+              <label className="blueprint-checkbox"><input type="checkbox"
+                checked={selected.emitter.customOffsets.rotateWithParent !== false}
+                onChange={event => updateEmitterCustomOffsets({ rotateWithParent: event.target.checked })} />
+                부모 회전에 맞춰 회전</label>
+            </div>
+            {(selected.emitter.customOffsets.points ?? []).map((point, index) => {
+              const points = selected.emitter!.customOffsets!.points ?? []
+              const updatePoint = (patch: Partial<typeof point>) => {
+                const nextPoints = [...points]
+                nextPoints[index] = { ...point, ...patch }
+                updateEmitterCustomOffsets({ points: nextPoints })
+              }
+              return <div className="custom-offset-point" key={index}>
+                <small>{index + 1}</small>
+                <label>dx<CommitNumberInput min={-10000} max={10000} step={1} required
+                  value={point.dx} onCommit={value => updatePoint({ dx: value })} /></label>
+                <label>dy<CommitNumberInput min={-10000} max={10000} step={1} required
+                  value={point.dy} onCommit={value => updatePoint({ dy: value })} /></label>
+                <label>각도 °<CommitInput type="number" step="1"
+                  value={point.angleDeg === undefined ? '' : String(point.angleDeg)}
+                  onCommit={value => {
+                    if (value === '') {
+                      const { angleDeg: _angleDeg, ...withoutAngle } = point
+                      const nextPoints = [...points]
+                      nextPoints[index] = withoutAngle
+                      updateEmitterCustomOffsets({ points: nextPoints })
+                    } else updatePoint({ angleDeg: Number(value) })
+                  }} /></label>
+                <button type="button" aria-label={`${index + 1}번 좌표 삭제`}
+                  onClick={() => updateEmitterCustomOffsets({ points: points.filter((_, pointIndex) => pointIndex !== index) })}>×</button>
+              </div>
+            })}
+            <button type="button" onClick={() => updateEmitterCustomOffsets({
+              points: [...(selected.emitter!.customOffsets!.points ?? []), { dx: 0, dy: 0 }],
+            })}>＋ 좌표 추가</button>
           </div>}
         <label className="blueprint-checkbox"><input type="checkbox"
           checked={selected.emitter?.spawnArea?.enabled ?? false}
