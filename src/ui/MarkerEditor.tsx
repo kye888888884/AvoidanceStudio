@@ -454,8 +454,12 @@ export const MarkerEditor = memo(function MarkerEditor({
               onChange={change => updateSpawn(index, 'instanceId', change.target.value || undefined)} /></label>
             <label>tag<input type="text" maxLength={100} value={spawn.tag ?? ''}
               onChange={change => updateSpawn(index, 'tag', change.target.value || undefined)} /></label>
-            <label className="blueprint-checkbox"><input type="checkbox" checked={spawn.relativeToPlayerPos ?? false}
-              onChange={change => updateSpawn(index, 'relativeToPlayerPos', change.target.checked)} /> 플레이어 위치 기준</label>
+            <div className="event-option-chips">
+              <label className="event-checkbox"><input type="checkbox" checked={spawn.relativeToPlayerPos ?? false}
+                onChange={change => updateSpawn(index, 'relativeToPlayerPos', change.target.checked)} /> 플레이어 위치 기준</label>
+              <label className="event-checkbox"><input type="checkbox" checked={spawn.relativeToPlayerAngle ?? false}
+                onChange={change => updateSpawn(index, 'relativeToPlayerAngle', change.target.checked)} /> 플레이어 방향 기준</label>
+            </div>
             <div className="control-number-fields">
               <RandomizableNumberInput label={spawn.relativeToPlayerPos ? '상대 X (플레이어 +)' : 'X'}
                 value={spawn.x} defaultValue={spawn.relativeToPlayerPos ? 0 : 400} min={-10000} max={10000}
@@ -466,8 +470,6 @@ export const MarkerEditor = memo(function MarkerEditor({
             </div>
             <label>parentId (선택)<input type="text" value={spawn.parentId ?? ''}
               onChange={change => updateSpawn(index, 'parentId', change.target.value || undefined)} /></label>
-            <label className="blueprint-checkbox"><input type="checkbox" checked={spawn.relativeToPlayerAngle ?? false}
-              onChange={change => updateSpawn(index, 'relativeToPlayerAngle', change.target.checked)} /> 플레이어 방향 기준</label>
             <RandomizableNumberInput label={spawn.relativeToPlayerAngle ? '플레이어 방향 + 각도' : '초기 각도 오프셋'}
               unit="°" value={spawn.angleOffset} defaultValue={0}
               onCommit={value => updateSpawn(index, 'angleOffset', value)} />

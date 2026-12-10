@@ -47,6 +47,18 @@ export class Player {
     })
   }
 
+  moveTo(x: number, y: number) {
+    this.x = Math.max(6, Math.min(794, x))
+    this.y = Math.max(0, Math.min(608 - 21, y))
+    this.vx = 0
+    this.vy = 0
+    this.jumps = 0
+    this.jumpHeld = false
+    this.standingPlatformId = null
+    this.state = 'idle'
+    this.animationTimer = 0
+  }
+
   reset(x = 400, y = 555) {
     this.x = Math.max(6, Math.min(794, x))
     this.y = Math.max(0, Math.min(608 - 21, y))
@@ -83,7 +95,7 @@ export class Player {
     this.graceTicks = Math.max(0, Math.round(graceTicks))
   }
 
-  update(keys: Set<string>, platforms: PlatformSurface[] = []): JumpSound | null {
+  update(keys: Set<string>, platforms: PlatformSurface[] = [], infiniteJump = false): JumpSound | null {
     if (this.dead) {
       let particleWrite = 0
       for (const particle of this.particles) {
@@ -133,7 +145,7 @@ export class Player {
     }
     const jump = keys.has('ShiftLeft') || keys.has('ShiftRight')
     let jumpSound: JumpSound | null = null
-    if (jump && !this.jumpHeld && this.jumps < 2) {
+    if (jump && !this.jumpHeld && (infiniteJump || this.jumps < 2)) {
       this.vy = this.jumps === 0 ? -8.5 : -7
       this.jumps++
       this.standingPlatformId = null

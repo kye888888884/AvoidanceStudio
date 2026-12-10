@@ -92,6 +92,7 @@ export class AvoidanceEngine {
   private bakeHorizonTick = 120 * 50
   private clock: () => number
   invincible = false
+  infiniteJump = false
   pauseOnDeath = true
   showHitboxes = false
   onSfx: (sound: JumpSound | 'shoot') => void = () => {}
@@ -225,6 +226,11 @@ export class AvoidanceEngine {
   getSpriteMasks() { return this.sprites.getMasks() }
   getCurrentTimeSec() { return this.frame / 50 }
   getCurrentFrame() { return this.frame }
+  movePlayerTo(x: number, y: number) {
+    this.player.moveTo(x, y)
+    this.draw()
+    this.report()
+  }
   getActiveBulletCount() {
     let actorBullets = 0
     for (const actor of this.actorWorld.actors.values()) {
@@ -454,7 +460,7 @@ export class AvoidanceEngine {
     this.actorWorld.getPlatformSurfaces(this.actorPlatformSurfaces)
     for (const surface of this.actorPlatformSurfaces) surfaces.push(surface)
     for (const surface of this.blockSurfaces) surfaces.push(surface)
-    const jumpSound = this.player.update(simulating ? EMPTY_KEYS : this.keys, surfaces)
+    const jumpSound = this.player.update(simulating ? EMPTY_KEYS : this.keys, surfaces, this.infiniteJump)
     if (!simulating && jumpSound) this.onSfx(jumpSound)
     this.emitters.update(this.player, this.pool)
     this.pool.update(this.player, protectedPlayer, this.sprites)

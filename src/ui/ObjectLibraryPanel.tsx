@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import type { InputHTMLAttributes } from 'react'
+import type { CSSProperties, InputHTMLAttributes } from 'react'
 import { getBlueprintEmitters, normalizeBlueprintVisual, objectCategory } from '../types/blueprint'
 import type { BehaviorModule, EmitterConfig, EntityBlueprint } from '../types/blueprint'
 import type { TimelineEvent, TimelineMarker } from '../types/timeline'
@@ -217,6 +217,9 @@ export const ObjectLibraryPanel = memo(function ObjectLibraryPanel({
   blueprints, spriteManager, markers, project, selectedMarker, selectedId, onSelect, onCreate, onDuplicate, onUpdate, onDelete, onPlace, onAddObjects,
 }: BlueprintLibraryPanelProps) {
   const [newModule, setNewModule] = useState<ModuleType>('Linear')
+  const [listHeight, setListHeight] = useState(280)
+  const panelRef = useRef<HTMLDivElement>(null)
+  const resizingList = useRef(false)
   const [editError, setEditError] = useState('')
   const [deleteCandidate, setDeleteCandidate] = useState<EntityBlueprint | null>(null)
   const [deleteReferences, setDeleteReferences] = useState<BlueprintReference[]>([])
@@ -389,7 +392,8 @@ export const ObjectLibraryPanel = memo(function ObjectLibraryPanel({
     setDeleteReferences(references)
   }
 
-  return <div className="blueprint-library-panel">
+  return <div ref={panelRef} className="blueprint-library-panel"
+    style={{ '--blueprint-list-height': `${listHeight}px` } as CSSProperties}>
     <section className="blueprint-list-section">
       <div className="blueprint-heading">
         <div><strong>📦 오브젝트</strong><small>{blueprints.length}개 · OBJECT COMPOSITION</small></div>
@@ -448,6 +452,23 @@ export const ObjectLibraryPanel = memo(function ObjectLibraryPanel({
         {!filtered.length && <p className="blueprint-empty">이 종류의 오브젝트가 없습니다.</p>}
       </div>
     </section>
+    <div className="blueprint-list-splitter" role="separator" aria-orientation="horizontal"
+      aria-label="오브젝트 목록 높이 조절" title="드래그하여 목록/인스펙터 높이 조절"
+      onPointerDown={event => {
+        resizingList.current = true
+        event.currentTarget.setPointerCapture(event.pointerId)
+        event.preventDefault()
+      }}
+      onPointerMove={event => {
+        if (!resizingList.current || !panelRef.current) return
+        const bounds = panelRef.current.getBoundingClientRect()
+        setListHeight(Math.max(150, Math.min(bounds.height - 230, event.clientY - bounds.top)))
+      }}
+      onPointerUp={event => {
+        resizingList.current = false
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
+      }}
+      onPointerCancel={() => { resizingList.current = false }} />
 
     {selected ? <section className="blueprint-editor">
       <div className="blueprint-editor-heading">

@@ -100,6 +100,7 @@
   white-space: nowrap;
 }
 .blueprint-card { padding: 5px 6px; }
+.blueprint-list-splitter { display: none; }
 
 @media (min-height: 760px) {
   .blueprint-library-panel {
@@ -110,13 +111,27 @@
     overflow: hidden;
   }
   .blueprint-list-section {
-    flex: 0 0 auto;
+    flex: 0 0 var(--blueprint-list-height, 280px);
+    height: var(--blueprint-list-height, 280px);
+    min-height: 150px;
     margin-bottom: 7px;
     padding-bottom: 8px;
     border-bottom: 1px solid #364153;
     overflow: visible;
+    display: flex;
+    flex-direction: column;
   }
-  .blueprint-list { max-height: 168px; overflow-y: auto; }
+  .blueprint-list { min-height: 70px; max-height: none; flex: 1 1 auto; overflow-y: auto; }
+  .blueprint-list-splitter {
+    display: block;
+    height: 7px;
+    min-height: 7px;
+    margin: -7px 0 5px;
+    border-radius: 4px;
+    cursor: row-resize;
+    touch-action: none;
+  }
+  .blueprint-list-splitter:hover, .blueprint-list-splitter:active { background: #527d75; }
   .blueprint-editor {
     flex: 1 1 auto;
     min-height: 0;
@@ -128,6 +143,7 @@
 
 @media (max-height: 759px) {
   .blueprint-library-panel { overflow-y: auto; }
+  .blueprint-list-splitter { display: none; }
 }
 .object-category-toggle { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 7px 0; }
 .object-category-toggle button { padding: 7px; border: 1px solid #344254; border-radius: 4px; background: #151c28; color: #aab8c8; font-size: 10px; cursor: pointer; }

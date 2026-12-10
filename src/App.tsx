@@ -82,6 +82,7 @@ function App() {
   const [bulletCount, setBulletCount] = useState(0)
   const [playerDead, setPlayerDead] = useState(false)
   const [invincible, setInvincible] = useState(false)
+  const [infiniteJump, setInfiniteJump] = useState(false)
   const [pauseOnDeath, setPauseOnDeath] = useState(() => localStorage.getItem('avoidance-pause-on-death') !== 'false')
   const [hitboxes, setHitboxes] = useState(false)
   const [rate, setRate] = useState(1)
@@ -120,9 +121,11 @@ function App() {
   const [audioInfo, setAudioInfo] = useState<{ duration: number; audioDuration: number; peaks: number[]; filename: string }>({ duration: 25, audioDuration: 0, peaks: [], filename: '' })
   const [canvasFrameSize, setCanvasFrameSize] = useState({ width: 802, height: 610 })
   const canvas = useRef<HTMLCanvasElement>(null)
+  const cursorWorld = useRef<{ x: number; y: number } | null>(null)
   const previewWrap = useRef<HTMLDivElement>(null)
   const timelineDock = useRef<HTMLElement>(null)
   const transportTime = useRef<HTMLSpanElement>(null)
+  const transportFrame = useRef<HTMLSpanElement>(null)
   const transportTimeText = useRef('')
   const transportTimeBucket = useRef(-1)
   const activeBulletReadout = useRef<HTMLSpanElement>(null)
@@ -245,6 +248,8 @@ function App() {
   useEffect(() => {
     if (!canvas.current) return
     const instance = new AvoidanceEngine(canvas.current, projectRef.current, () => audio.current.currentTime)
+    instance.invincible = invincible
+    instance.infiniteJump = infiniteJump
     const sfxManager = sfx.current
     engine.current = instance
     setEngineInstance(instance)
@@ -271,9 +276,12 @@ function App() {
     instance.onSnapshotProgress = writeSnapshotProgress
     writeSnapshotProgress(instance.getSnapshotProgress())
     const writeTransportTime = (currentFrame: number, timeSec = currentFrame / 50) => {
-      const nextText = `${timecode(timeSec)} / ${timecode(durationRef.current)} | FRAME ${String(currentFrame).padStart(5, '0')}`
+      const timeText = `${timecode(timeSec)} / ${timecode(durationRef.current)}`
+      const frameText = `FRAME ${String(currentFrame).padStart(5, '0')}`
+      const nextText = `${timeText} | ${frameText}`
       if (transportTime.current && transportTimeText.current !== nextText) {
-        transportTime.current.textContent = nextText
+        transportTime.current.textContent = timeText
+        if (transportFrame.current) transportFrame.current.textContent = frameText
         transportTimeText.current = nextText
       }
     }
@@ -358,12 +366,13 @@ function App() {
   useEffect(() => {
     if (engine.current) {
       engine.current.invincible = invincible
+      engine.current.infiniteJump = infiniteJump
       engine.current.pauseOnDeath = pauseOnDeath
       engine.current.showHitboxes = hitboxes
     }
     pauseOnDeathRef.current = pauseOnDeath
     localStorage.setItem('avoidance-pause-on-death', String(pauseOnDeath))
-  }, [invincible, pauseOnDeath, hitboxes])
+  }, [invincible, infiniteJump, pauseOnDeath, hitboxes, engineInstance])
 
   useEffect(() => {
     engine.current?.setMusicAnalysis(musicAnalysis)
@@ -633,6 +642,34 @@ function App() {
         active.isContentEditable || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT' ||
         (active instanceof HTMLInputElement && !['range', 'checkbox'].includes(active.type))
       )) return
+      if (!e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && !textInputFocused) {
+        if (e.code === 'Home') {
+          e.preventDefault()
+          if (!e.repeat) {
+            const next = !invincible
+            setInvincible(next)
+            pushToast(`무적 ${next ? 'ON' : 'OFF'}`)
+          }
+          return
+        }
+        if (e.code === 'Tab') {
+          e.preventDefault()
+          if (engine.current && cursorWorld.current) {
+            engine.current.movePlayerTo(cursorWorld.current.x, cursorWorld.current.y)
+          }
+          return
+        }
+        if (e.code === 'End') {
+          if (!engine.current) return
+          e.preventDefault()
+          if (!e.repeat) {
+            const next = !infiniteJump
+            setInfiniteJump(next)
+            pushToast(`무한점프 ${next ? 'ON' : 'OFF'}`)
+          }
+          return
+        }
+      }
       if ((e.code === 'KeyR' || e.code === 'KeyT') &&
           !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey &&
           !(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement ||
@@ -685,7 +722,7 @@ function App() {
       window.removeEventListener('blur', blur)
       window.removeEventListener('pointerdown', unlockSfx)
     }
-  }, [copySelectedMarkers, deleteMarkers, jump, pasteCopiedMarkers, pause, play, redoTimeline, selectedId, undoTimeline, unlockSfx])
+  }, [copySelectedMarkers, deleteMarkers, infiniteJump, invincible, jump, pasteCopiedMarkers, pause, play, pushToast, redoTimeline, selectedId, undoTimeline, unlockSfx])
 
   useEffect(() => {
     engine.current?.setLoopRange(loopRange)
@@ -1540,7 +1577,16 @@ function App() {
         <div className="section-heading preview-heading"><div><span className="section-icon">◈</span><strong>프리뷰</strong><span className="heading-sub">PREVIEW</span></div><div className="live-tag"><i /> LIVE PREVIEW</div></div>
         <div className="preview-wrap" ref={previewWrap} tabIndex={0}
           onPointerDownCapture={event => event.currentTarget.focus({ preventScroll: true })}>
-          <div className="canvas-frame" style={canvasFrameSize}><canvas ref={canvas} width={800} height={608} aria-label="탄막 게임 프리뷰" />
+          <div className="canvas-frame" style={canvasFrameSize}
+            onPointerMove={event => {
+              const bounds = canvas.current?.getBoundingClientRect()
+              if (!bounds || !bounds.width || !bounds.height) return
+              cursorWorld.current = {
+                x: (event.clientX - bounds.left) * 800 / bounds.width,
+                y: (event.clientY - bounds.top) * 608 / bounds.height,
+              }
+            }}>
+            <canvas ref={canvas} width={800} height={608} aria-label="탄막 게임 프리뷰" />
             <BlockCanvasOverlay enabled={inspectorTab === 'blocks' && !playing}
               snap={blockSnap} width={blockSize.width} height={blockSize.height} tilesetId={blockTilesetId}
               tileX={blockTile.x} tileY={blockTile.y} showGrid={blockGridVisible}
@@ -1569,7 +1615,11 @@ function App() {
             <input ref={audioFile} type="file" accept=".ogg,audio/ogg,.mp3,audio/mpeg,.wav,audio/wav,audio/*" hidden onChange={uploadAudio} />
             <div className="transport-main">
               <button className="play-button" onClick={() => playing ? pause() : void play()} aria-label={playing ? '일시정지' : '재생'}>{playing ? 'Ⅱ' : '▶'}</button>
-              <div className="time-display"><span className="transport-time-readout" ref={transportTime}>{timecode(frame / 50)} / {timecode(duration)} | FRAME {String(frame).padStart(5, '0')}</span><span className="active-bullet-readout" ref={activeBulletReadout}>탄막 {bulletCount.toLocaleString()}</span></div>
+              <div className="time-display">
+                <span className="transport-time-readout" ref={transportTime}>{timecode(frame / 50)} / {timecode(duration)}</span>
+                <span className="transport-frame-readout" ref={transportFrame}>FRAME {String(frame).padStart(5, '0')}</span>
+                <span className="active-bullet-readout" ref={activeBulletReadout}>탄막 {bulletCount.toLocaleString()}</span>
+              </div>
               <select aria-label="재생 배속" value={rate} onChange={e => void switchRate(Number(e.target.value))}><option value={0.5}>0.5x</option><option value={1}>1.0x</option></select>
             </div>
             <div className="transport-options">
