@@ -1,5 +1,5 @@
 import type { Player } from './Player'
-import type { SpriteManager } from './SpriteManager'
+import type { PreparedCompositeSprite, SpriteManager } from './SpriteManager'
 import type { BulletBehaviorStep, SpriteMaskConfig } from '../types/timeline'
 import type { TimelineEventParams } from '../types/timeline'
 import type { BulletSpriteType } from '../types/timeline'
@@ -167,6 +167,11 @@ function maskIntersectsBox(box: Box, x: number, y: number, rotation: number, sca
 
 export class BulletPool {
   private activeBullets = new Set<Bullet>()
+  private readonly spriteMaterials = new WeakMap<Bullet, {
+    sprite: BulletSpriteType
+    tint: string
+    material: PreparedCompositeSprite
+  }>()
   private bullets: Bullet[] = Array.from({ length: 6000 }, () => ({
     x: 0, y: 0, baseX: 0, baseY: 0, vx: 0, vy: 0, hspeed: 0, vspeed: 0, speed: 0, direction: 270,
     gravity: 0, gravityDirection: 270, friction: 0, angle: 0, active: false, sprite: 'cherry', bulletClass: 'default',
@@ -187,10 +192,10 @@ export class BulletPool {
     return {
       active: [...this.activeBullets].map(bullet => ({
         index: this.bullets.indexOf(bullet),
-        state: structuredClone(bullet),
+        state: { ...bullet, behaviorSteps: [...bullet.behaviorSteps] },
       })),
-      despawnParticles: structuredClone(this.despawnParticles),
-      lasers: structuredClone(this.lasers),
+      despawnParticles: this.despawnParticles.map(particle => ({ ...particle })),
+      lasers: this.lasers.map(laser => ({ ...laser })),
       cursor: this.cursor,
       fullReported: this.fullReported,
     }
@@ -201,11 +206,11 @@ export class BulletPool {
     for (const saved of snapshot.active) {
       const bullet = this.bullets[saved.index]
       if (!bullet) continue
-      Object.assign(bullet, structuredClone(saved.state))
+      Object.assign(bullet, saved.state, { behaviorSteps: [...saved.state.behaviorSteps] })
       this.activeBullets.add(bullet)
     }
-    this.despawnParticles = structuredClone(snapshot.despawnParticles)
-    this.lasers = structuredClone(snapshot.lasers)
+    this.despawnParticles = snapshot.despawnParticles.map(particle => ({ ...particle }))
+    this.lasers = snapshot.lasers.map(laser => ({ ...laser }))
     this.cursor = snapshot.cursor
     this.fullReported = snapshot.fullReported
     this.count = this.activeBullets.size
@@ -479,20 +484,39 @@ export class BulletPool {
         this.drawVectorBullet(ctx, b, frame)
       } else if (b.sprite === 'none') {
         continue
-      } else if (!sprites.drawSprite(ctx, b.sprite, b.x, b.y, animationFrame, {
-        scaleX: b.scale,
-        scaleY: b.scale,
-        rotation: b.rotation,
-        tint: b.tint,
-      })) {
-        ctx.save()
-        ctx.translate(b.x, b.y)
-        ctx.rotate(b.rotation)
-        ctx.scale(b.scale, b.scale)
-        ctx.fillStyle = b.tint === '#ffffff' ? '#dc365b' : b.tint
-        ctx.beginPath(); ctx.arc(0, 0, 7, 0, Math.PI * 2); ctx.fill()
-        ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(-2, -2, 2, 0, Math.PI * 2); ctx.fill()
-        ctx.restore()
+      } else {
+        const options = {
+          scaleX: b.scale,
+          scaleY: b.scale,
+          rotation: b.rotation,
+          tint: b.tint,
+        }
+        let drawn = false
+        if (isCherrySprite(b.sprite)) {
+          let cached = this.spriteMaterials.get(b)
+          if (!cached || cached.sprite !== b.sprite || cached.tint !== b.tint) {
+            const material = sprites.prepareCompositeSprite(b.sprite, options)
+            if (material) {
+              cached = { sprite: b.sprite, tint: b.tint, material }
+              this.spriteMaterials.set(b, cached)
+            }
+          }
+          drawn = cached
+            ? sprites.drawPreparedComposite(ctx, cached.material, b.x, b.y, animationFrame, options)
+            : sprites.drawSprite(ctx, b.sprite, b.x, b.y, animationFrame, options)
+        } else {
+          drawn = sprites.drawSprite(ctx, b.sprite, b.x, b.y, animationFrame, options)
+        }
+        if (!drawn) {
+          ctx.save()
+          ctx.translate(b.x, b.y)
+          ctx.rotate(b.rotation)
+          ctx.scale(b.scale, b.scale)
+          ctx.fillStyle = b.tint === '#ffffff' ? '#dc365b' : b.tint
+          ctx.beginPath(); ctx.arc(0, 0, 7, 0, Math.PI * 2); ctx.fill()
+          ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(-2, -2, 2, 0, Math.PI * 2); ctx.fill()
+          ctx.restore()
+        }
       }
       if (hitboxes) {
         const hasSpriteMask = (isCherrySprite(b.sprite) || b.sprite === 'bullet') && sprites.drawMask(ctx, b.sprite, b.x, b.y, {

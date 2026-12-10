@@ -31,10 +31,20 @@ export class Player {
   projectiles: PlayerBullet[] = []
 
   createSnapshot(): Record<string, unknown> {
-    return structuredClone(Object.fromEntries(Object.entries(this)))
+    return {
+      x: this.x, y: this.y, vx: this.vx, vy: this.vy, jumps: this.jumps,
+      dead: this.dead, graceTicks: this.graceTicks, facing: this.facing, state: this.state,
+      animationTimer: this.animationTimer, jumpHeld: this.jumpHeld,
+      standingPlatformId: this.standingPlatformId,
+      particles: this.particles.map(particle => ({ ...particle })),
+      projectiles: this.projectiles.map(projectile => ({ ...projectile })),
+    }
   }
   restoreSnapshot(snapshot: Record<string, unknown>) {
-    Object.assign(this, structuredClone(snapshot))
+    Object.assign(this, snapshot, {
+      particles: (snapshot.particles as BloodParticle[]).map(particle => ({ ...particle })),
+      projectiles: (snapshot.projectiles as PlayerBullet[]).map(projectile => ({ ...projectile })),
+    })
   }
 
   reset(x = 400, y = 555) {

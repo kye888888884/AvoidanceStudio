@@ -89,14 +89,14 @@ export class EmitterManager {
 
   createSnapshot() {
     return {
-      instances: structuredClone([...this.instances.entries()]),
-      definitions: structuredClone(this.definitions),
+      instances: [...this.instances.entries()].map(([id, instance]) => [id, { ...instance }] as const),
+      definitions: this.definitions.map(definition => ({ ...definition })),
       childSequence: this.childSequence,
     }
   }
   restoreSnapshot(snapshot: ReturnType<EmitterManager['createSnapshot']>) {
-    this.instances = new Map(structuredClone(snapshot.instances))
-    this.definitions = structuredClone(snapshot.definitions)
+    this.instances = new Map(snapshot.instances.map(([id, instance]) => [id, { ...instance }]))
+    this.definitions = snapshot.definitions.map(definition => ({ ...definition }))
     this.childSequence = snapshot.childSequence
   }
 

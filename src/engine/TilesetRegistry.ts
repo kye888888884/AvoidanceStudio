@@ -19,6 +19,7 @@ const definitions: TilesetDefinition[] = [
 export class TilesetRegistry {
   private readonly entries = new Map<string, TilesetEntry>()
   private listeners = new Set<() => void>()
+  private revision = 0
 
   constructor() {
     for (const definition of definitions) {
@@ -30,10 +31,12 @@ export class TilesetRegistry {
         entry.image = image
         entry.cols = Math.floor(image.naturalWidth / entry.tileSize)
         entry.rows = Math.floor(image.naturalHeight / entry.tileSize)
+        this.revision++
         this.listeners.forEach(listener => listener())
       }
       image.onerror = () => {
         entry.image = null
+        this.revision++
         this.listeners.forEach(listener => listener())
       }
       image.src = definition.src
@@ -42,12 +45,14 @@ export class TilesetRegistry {
 
   list() { return [...this.entries.values()] }
   get(id: string) { return this.entries.get(id) ?? null }
+  getRevision() { return this.revision }
   addCustom(id: string, name: string, src: string, image: HTMLImageElement, tileSize = 32) {
     this.entries.set(id, {
       id, name, src, tileSize, image,
       cols: Math.floor(image.naturalWidth / tileSize),
       rows: Math.floor(image.naturalHeight / tileSize),
     })
+    this.revision++
     this.listeners.forEach(listener => listener())
   }
   subscribe(listener: () => void) {

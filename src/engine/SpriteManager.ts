@@ -25,6 +25,14 @@ export interface SpriteDrawOptions {
   outlineColor?: string
 }
 
+export interface PreparedCompositeSprite {
+  frames: HTMLCanvasElement[]
+  originX: number
+  originY: number
+  width: number
+  height: number
+}
+
 interface SpriteSheet {
   image: HTMLImageElement
   frames: number
@@ -94,6 +102,7 @@ export class SpriteManager {
   private readonly masks = new Map<SpriteKey, SpriteMaskConfig>()
   private readonly tintedFrames = new Map<string, HTMLCanvasElement>()
   private readonly compositeFrames = new Map<string, HTMLCanvasElement>()
+  private readonly compositeMaterials = new Map<string, PreparedCompositeSprite>()
   private readonly parsedColors = new Map<string, ReturnType<typeof parseRgba>>()
   readonly ready: Promise<void>
 
@@ -320,6 +329,69 @@ export class SpriteManager {
     ctx.translate(-x, -y)
     ctx.globalAlpha = previousAlpha
     ctx.imageSmoothingEnabled = previousSmoothing
+    return true
+  }
+
+  prepareCompositeSprite(spriteId: SpriteKey, options: SpriteDrawOptions = {}): PreparedCompositeSprite | null {
+    if (resolveSpriteKey(spriteId) !== 'cherry') return null
+    const legacyOutline = spriteId.startsWith('cherry_outline_')
+    const aliasFill = spriteId === 'cherry_red' ? 'rgba(255, 64, 94, 1)'
+      : spriteId.startsWith('cherry_glow_') ? 'rgba(56, 217, 255, 1)' : undefined
+    const tint = options.tint && options.tint.toLowerCase() !== '#ffffff' ? options.tint : undefined
+    const fillColor = options.fillColor ?? (legacyOutline ? 'rgba(255, 50, 50, 0)' : tint ?? aliasFill ?? 'rgba(239, 68, 68, 1)')
+    const outlineColor = options.outlineColor ?? (legacyOutline ? tint ?? 'rgba(255, 255, 255, 1)' : 'rgba(0, 0, 0, 1)')
+    const cacheKey = `${spriteId}:${fillColor}:${outlineColor}`
+    const cached = this.compositeMaterials.get(cacheKey)
+    if (cached) return cached
+    const body = this.sprites.get('cherry')
+    const mask = this.masks.get('cherry')
+    const outlineSheet = this.sprites.get('cherry_outline')
+    if (!body || !mask || !outlineSheet) return null
+    const fill = this.parseColor(fillColor)
+    const outline = this.parseColor(outlineColor)
+    if (!fill || !outline || (fill.a <= 0 && outline.a <= 0)) return null
+    const frames: HTMLCanvasElement[] = []
+    for (let frame = 0; frame < body.frames; frame++) {
+      const composite = this.getCompositeSpriteFrame(spriteId, frame, fillColor, outlineColor)
+      if (!composite) return null
+      frames.push(composite)
+    }
+    const material = {
+      frames,
+      originX: mask.originX,
+      originY: mask.originY,
+      width: body.frameWidth,
+      height: body.frameHeight,
+    }
+    this.compositeMaterials.set(cacheKey, material)
+    if (this.compositeMaterials.size > 256) {
+      const oldest = this.compositeMaterials.keys().next().value
+      if (oldest) this.compositeMaterials.delete(oldest)
+    }
+    return material
+  }
+
+  drawPreparedComposite(
+    ctx: CanvasRenderingContext2D,
+    material: PreparedCompositeSprite,
+    x: number,
+    y: number,
+    frameIndex: number,
+    options: SpriteDrawOptions = {},
+  ) {
+    const frame = Number.isFinite(frameIndex)
+      ? ((Math.floor(frameIndex) % material.frames.length) + material.frames.length) % material.frames.length
+      : 0
+    const scaleX = options.scaleX ?? 1
+    const scaleY = options.scaleY ?? 1
+    ctx.save()
+    ctx.imageSmoothingEnabled = false
+    ctx.globalAlpha *= Math.max(0, Math.min(1, options.alpha ?? 1))
+    ctx.translate(x, y)
+    ctx.rotate(options.rotation ?? 0)
+    ctx.scale(scaleX, scaleY)
+    ctx.drawImage(material.frames[frame], -material.originX, -material.originY, material.width, material.height)
+    ctx.restore()
     return true
   }
 

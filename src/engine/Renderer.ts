@@ -14,6 +14,7 @@ import type { TilesetRegistry } from './TilesetRegistry'
 export class Renderer {
   private readonly ctx: CanvasRenderingContext2D
   private readonly sprites: SpriteManager
+  private blockLayers = new WeakMap<PlacedBlock[], { canvas: HTMLCanvasElement; tilesetRevision: number }>()
 
   constructor(
     ctx: CanvasRenderingContext2D,
@@ -21,6 +22,10 @@ export class Renderer {
   ) {
     this.ctx = ctx
     this.sprites = sprites
+  }
+
+  clearBlockCache() {
+    this.blockLayers = new WeakMap()
   }
 
   draw(
@@ -53,7 +58,7 @@ export class Renderer {
       this.drawGrid(ctx)
       ctx.restore()
     }
-    if (tilesets) for (const block of blocks) tilesets.draw(ctx, block)
+    if (tilesets && blocks.length) this.drawBlocks(ctx, blocks, tilesets)
     platforms.draw(ctx)
     ctx.shadowColor = '#ff698e'
     ctx.shadowBlur = 24
@@ -95,6 +100,25 @@ export class Renderer {
       ctx.font = '14px sans-serif'
       ctx.fillText('R 키를 눌러 마커에서 다시 시작', 400, 320)
     }
+  }
+
+  private drawBlocks(ctx: CanvasRenderingContext2D, blocks: PlacedBlock[], tilesets: TilesetRegistry) {
+    let cached = this.blockLayers.get(blocks)
+    const revision = tilesets.getRevision()
+    if (!cached || cached.tilesetRevision !== revision) {
+      const canvas = document.createElement('canvas')
+      canvas.width = 800
+      canvas.height = 608
+      const layerContext = canvas.getContext('2d')
+      if (!layerContext) {
+        for (const block of blocks) tilesets.draw(ctx, block)
+        return
+      }
+      for (const block of blocks) tilesets.draw(layerContext, block)
+      cached = { canvas, tilesetRevision: revision }
+      this.blockLayers.set(blocks, cached)
+    }
+    ctx.drawImage(cached.canvas, 0, 0)
   }
 
   private drawBackground(backgrounds: BackgroundManager, frame: number, bpm: number) {

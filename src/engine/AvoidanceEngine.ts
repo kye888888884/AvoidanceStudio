@@ -147,6 +147,7 @@ export class AvoidanceEngine {
       if (changedTimes.length) this.invalidateFromTick(Math.min(...changedTimes))
     }
     if (!blueprintsChanged && oldBlocks !== newBlocks) {
+      this.renderer.clearBlockCache()
       const oldSegments = oldProject.blockSegments ?? []
       const newSegments = project.blockSegments ?? []
       const changedStarts = [
@@ -312,7 +313,12 @@ export class AvoidanceEngine {
 
   private storeSnapshot() {
     if (this.frame % 100 !== 0 || !this.snapshotSafe()) return
+    if (this.snapshots.has(this.frame)) return
     this.snapshots.set(this.frame, this.captureSnapshot())
+    while (this.snapshots.size > 30) {
+      const oldest = Math.min(...this.snapshots.keys())
+      this.snapshots.delete(oldest)
+    }
     this.onSnapshotProgress(this.getSnapshotProgress())
   }
 

@@ -29,6 +29,8 @@ import type { StoredProject } from './storage/ProjectStorage'
 import { WaveformTrack } from './ui/WaveformTrack'
 import { BlockEditorPanel } from './ui/BlockEditorPanel'
 import { BlockCanvasOverlay } from './ui/BlockCanvasOverlay'
+import { ToastStack } from './ui/components/ToastStack'
+import type { ToastItem, ToastType } from './ui/components/ToastStack'
 import { formatTime as timecode } from './utils/time'
 import { getBlueprintReferences } from './utils/blueprintReferences'
 import './App.css'
@@ -52,7 +54,21 @@ function App() {
   const [, setInitText] = useState('')
   const [, setEventsText] = useState('')
   const [, setEditError] = useState('')
-  const [notice, setNotice] = useState('')
+  const [toasts, setToasts] = useState<ToastItem[]>([])
+  const [copiedMarkerCount, setCopiedMarkerCount] = useState(0)
+  const pushToast = useCallback((message: string, type: ToastType = 'info') => {
+    const toast = { id: crypto.randomUUID(), message, type }
+    setToasts(current => [...current, toast].slice(-5))
+  }, [])
+  const dismissToast = useCallback((id: string) => {
+    setToasts(current => current.filter(toast => toast.id !== id))
+  }, [])
+  const setNotice = (message: string) => {
+    const type: ToastType = /실패|수 없습니다|못했습니다|오류/.test(message) ? 'error'
+      : /주의|건너뛰|경계/.test(message) ? 'warning'
+        : /완료|저장했습니다|불러왔습니다|추가했습니다|복사됨|붙여넣기 완료/.test(message) ? 'success' : 'info'
+    pushToast(message, type)
+  }
   const [playing, setPlaying] = useState(false)
   const [username, setUsername] = useState(() => ProjectStorage.getUsername())
   const [activeProjectId, setActiveProjectId] = useState(() => ProjectStorage.getActiveProjectId())
@@ -106,6 +122,7 @@ function App() {
   const previewWrap = useRef<HTMLDivElement>(null)
   const timelineDock = useRef<HTMLElement>(null)
   const transportTime = useRef<HTMLSpanElement>(null)
+  const transportTimeText = useRef('')
   const audioFile = useRef<HTMLInputElement>(null)
   const jsonFile = useRef<HTMLInputElement>(null)
   const audio = useRef(new AudioTimeline())
@@ -123,6 +140,7 @@ function App() {
   const redoStack = useRef<TimelineProject[]>([])
   const markerDragSnapshot = useRef<TimelineProject | null>(null)
   const markerDragIds = useRef<string[]>([])
+  const copiedMarkersRef = useRef<TimelineMarker[]>([])
   const panelDrag = useRef<{ side: 'left' | 'right'; startX: number; width: number } | null>(null)
   const timelineDrag = useRef<{ startY: number; height: number } | null>(null)
   const selected = project.markers.find(m => m.id === selectedId) ?? project.markers[0]
@@ -261,7 +279,11 @@ function App() {
     const updateTime = () => {
       const currentFrame = engine.current?.getCurrentFrame() ?? frame
       if (transportTime.current) {
-        transportTime.current.textContent = `${timecode(currentFrame / 50)} · FRAME ${String(currentFrame).padStart(5, '0')}`
+        const nextText = `${timecode(currentFrame / 50)} · FRAME ${String(currentFrame).padStart(5, '0')}`
+        if (transportTimeText.current !== nextText) {
+          transportTime.current.textContent = nextText
+          transportTimeText.current = nextText
+        }
       }
       raf = requestAnimationFrame(updateTime)
     }
@@ -491,10 +513,55 @@ function App() {
     setNotice(`${removed.length}개의 마커를 삭제했습니다.`)
   }, [selectedId, updateProject])
 
+  const copySelectedMarkers = useCallback(() => {
+    if (!targetMarkers.length) return
+    copiedMarkersRef.current = [...targetMarkers]
+      .sort((a, b) => a.timeSec - b.timeSec)
+      .map(marker => structuredClone(marker))
+    setCopiedMarkerCount(copiedMarkersRef.current.length)
+    pushToast(`마커 ${copiedMarkersRef.current.length}개 복사됨`, 'success')
+  }, [pushToast, targetMarkers])
+  const pasteCopiedMarkers = useCallback(() => {
+    if (!copiedMarkersRef.current.length) return
+    const current = projectRef.current
+    const copied = copiedMarkersRef.current
+    const baseTime = copied[0].timeSec
+    const targetTime = engine.current?.getCurrentTimeSec() ?? audio.current.currentTime
+    const pasted = copied.map(marker => ({
+      ...structuredClone(marker),
+      id: crypto.randomUUID(),
+      timeSec: Math.max(0, Math.min(duration, targetTime + marker.timeSec - baseTime)),
+      events: marker.events.map(event => ({ ...structuredClone(event), id: crypto.randomUUID() })),
+    }))
+    updateProject({ ...current, markers: sortMarkersByTime([...current.markers, ...pasted]) })
+    setSelectedId(pasted[0].id)
+    setMultiSelectedIds(pasted.map(marker => marker.id))
+    setRangeSelection(null)
+    setFrame(engine.current?.getCurrentFrame() ?? frame)
+    pushToast(`마커 ${pasted.length}개 붙여넣기 완료 (${timecode(pasted[0].timeSec)})`, 'success')
+  }, [duration, frame, pushToast, updateProject])
+
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       unlockSfx()
       const active = document.activeElement
+      const textInputFocused = active instanceof HTMLInputElement ||
+        active instanceof HTMLTextAreaElement || active instanceof HTMLSelectElement ||
+        (active instanceof HTMLElement && active.isContentEditable)
+      const hasTextSelection = Boolean(window.getSelection()?.toString())
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !textInputFocused &&
+          !hasTextSelection && e.code === 'KeyC') {
+        const selectedMarkers = targetMarkers
+        if (selectedMarkers.length) {
+          e.preventDefault()
+          copySelectedMarkers()
+        }
+        return
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !textInputFocused && e.code === 'KeyV') {
+        if (copiedMarkersRef.current.length) { e.preventDefault(); pasteCopiedMarkers() }
+        return
+      }
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey &&
           (e.code === 'ArrowLeft' || e.code === 'ArrowRight') &&
           (previewWrap.current?.contains(active) || timelineDock.current?.contains(active)) &&
@@ -583,7 +650,7 @@ function App() {
       window.removeEventListener('blur', blur)
       window.removeEventListener('pointerdown', unlockSfx)
     }
-  }, [deleteMarkers, jump, pause, play, redoTimeline, selectedId, undoTimeline, unlockSfx])
+  }, [copySelectedMarkers, deleteMarkers, jump, pasteCopiedMarkers, pause, play, redoTimeline, selectedId, undoTimeline, unlockSfx])
 
   useEffect(() => {
     engine.current?.setLoopRange(loopRange)
@@ -1427,7 +1494,7 @@ function App() {
             <div className="transport-main">
               <button className="play-button" onClick={() => playing ? pause() : void play()} aria-label={playing ? '일시정지' : '재생'}>{playing ? 'Ⅱ' : '▶'}</button>
               <button className="icon-button retry" onClick={() => { engine.current?.retry(); setPlayerDead(false) }} title="현재 시점에서 플레이어 리트라이 (R)" aria-label="리트라이">↺</button>
-              <div className="time-display"><span ref={transportTime}>{timecode(frame / 50)} · FRAME {String(frame).padStart(5, '0')}</span><span>/ {timecode(duration)}</span></div>
+              <div className="time-display"><span className="transport-time-readout" ref={transportTime}>{timecode(frame / 50)} · FRAME {String(frame).padStart(5, '0')}</span><span>/ {timecode(duration)}</span></div>
               <select aria-label="재생 배속" value={rate} onChange={e => void switchRate(Number(e.target.value))}><option value={0.5}>0.5x</option><option value={1}>1.0x</option></select>
             </div>
             <div className="transport-options">
@@ -1443,6 +1510,8 @@ function App() {
           <WaveformTrack key={audioVersion}
             headerActions={<div className="timeline-actions">
               <button onClick={addMarker}>＋ 마커 (M)</button>
+              <button onClick={copySelectedMarkers} disabled={!targetMarkers.length}>복사</button>
+              <button onClick={pasteCopiedMarkers} disabled={!copiedMarkerCount}>붙여넣기</button>
               <span className="audio-name" title={audioInfo.filename}>{audioInfo.filename || '오디오 없음 · 가상 타이머'}</span>
             </div>}
             peaks={audioInfo.peaks} audioDuration={audioInfo.audioDuration} duration={duration}
@@ -1519,6 +1588,8 @@ function App() {
           <div className="marker-title"><div className="marker-symbol">◆</div><div><span>SELECTED MARKER · {timecode(selected.timeSec)}</span><h2>{selected.name}</h2></div>
             <input aria-label="마커 색상 선택" type="color" value={selected.color ?? '#5eead4'}
               onChange={event => updateMarkerColors([selected.id], event.target.value)} />
+            <button type="button" onClick={copySelectedMarkers}>복사</button>
+            <button type="button" onClick={pasteCopiedMarkers} disabled={!copiedMarkerCount}>붙여넣기</button>
             <button type="button" className="delete-marker-button" onClick={() => deleteMarkers([selected.id])}
               disabled={selected.timeSec === 0}>🗑️ 마커 삭제</button>
             <button type="button" className="ai-request-button" onClick={focusAiForSelectedMarker}>🤖 AI에게 이 마커 요청</button>
@@ -1559,7 +1630,8 @@ function App() {
         </div>
       </aside>
     </div>
-    <footer className="statusbar"><div><span className="status-dot" /> 시스템 정상 <span className="status-separator">|</span> 50 FPS FIXED STEP <span className="status-separator">|</span> {project.bpm} BPM <span className="status-separator">|</span> 방향키: 이동 / Shift: 점프 / Z: 발사 <span className="status-separator">|</span> R / T: 재시작 / 이어서 (사망 시) <span className="status-separator">|</span> Space: 재생/일시정지 · M: 마커 찍기 <span className="status-separator">|</span> Ctrl+← / →: 이전 / 다음 마커 (프리뷰)</div><div>{notice || 'READY'} <span className="status-separator">|</span> AVOIDANCE STUDIO v0.1</div></footer>
+    <footer className="statusbar"><div><span className="status-dot" /> 시스템 정상 <span className="status-separator">|</span> 50 FPS FIXED STEP <span className="status-separator">|</span> {project.bpm} BPM <span className="status-separator">|</span> 방향키: 이동 / Shift: 점프 / Z: 발사 <span className="status-separator">|</span> R / T: 재시작 / 이어서 (사망 시) <span className="status-separator">|</span> Space: 재생/일시정지 · M: 마커 찍기 <span className="status-separator">|</span> Ctrl+← / →: 이전 / 다음 마커 <span className="status-separator">|</span> Ctrl+C / V: 마커 복사/붙여넣기</div><div>AVOIDANCE STUDIO v0.1</div></footer>
+    <ToastStack toasts={toasts} onDismiss={dismissToast} />
     {spriteEditorOpen && spriteManager && <SpriteEditorModal manager={spriteManager} onClose={() => setSpriteEditorOpen(false)} onMasksChange={updateSpriteMasks} />}
     {backgroundModalOpen && backgroundManager && <BackgroundAssetModal manager={backgroundManager} onClose={() => setBackgroundModalOpen(false)} />}
     {projectModalMode && <UserProjectModal mode={projectModalMode} username={username} activeProjectId={activeProjectId}

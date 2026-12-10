@@ -34,10 +34,10 @@ export class PlatformManager {
   private surfaces: PlatformSurface[] = []
 
   createSnapshot() {
-    return { platforms: structuredClone([...this.platforms.entries()]), nextId: this.nextId }
+    return { platforms: [...this.platforms.entries()].map(([id, platform]) => [id, { ...platform }] as const), nextId: this.nextId }
   }
   restoreSnapshot(snapshot: ReturnType<PlatformManager['createSnapshot']>) {
-    this.platforms = new Map(structuredClone(snapshot.platforms))
+    this.platforms = new Map(snapshot.platforms.map(([id, platform]) => [id, { ...platform }]))
     this.nextId = snapshot.nextId
     this.publishSurfaces()
   }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import type { AudioLoadStatus } from '../audio/AudioTimeline'
 import { DEFAULT_MARKER_COLOR, MARKER_COLOR_PALETTE } from '../types/timeline'
 import type { BlockSegment, EmitterTimelineSpan, TimelineMarker, TimelineRange } from '../types/timeline'
@@ -78,6 +79,8 @@ export function WaveformTrack({
   const track = useRef<HTMLDivElement>(null)
   const playhead = useRef<HTMLDivElement>(null)
   const playheadHitZone = useRef<HTMLDivElement>(null)
+  const lastPlayheadX = useRef(Number.NaN)
+  const lastPlayheadHitZoneX = useRef(Number.NaN)
   const liveCurrent = useRef(current)
   liveCurrent.current = current
   const overview = useRef<HTMLDivElement>(null)
@@ -221,9 +224,15 @@ export function WaveformTrack({
     const updatePlayhead = () => {
       const time = Math.max(0, Math.min(duration, getCurrentTimeSec()))
       liveCurrent.current = time
-      const left = timeToPercent(time)
-      if (playhead.current) playhead.current.style.left = left
-      if (playheadHitZone.current) playheadHitZone.current.style.left = left
+      const x = timeToX(time)
+      if (playhead.current && Math.abs(x - lastPlayheadX.current) >= 0.25) {
+        playhead.current.style.transform = `translate3d(${x}px, 0, 0)`
+        lastPlayheadX.current = x
+      }
+      if (playheadHitZone.current && Math.abs(x - lastPlayheadHitZoneX.current) >= 0.25) {
+        playheadHitZone.current.style.transform = `translate3d(${x}px, 0, 0)`
+        lastPlayheadHitZoneX.current = x
+      }
       raf = requestAnimationFrame(updatePlayhead)
     }
     raf = requestAnimationFrame(updatePlayhead)
@@ -641,8 +650,8 @@ export function WaveformTrack({
               color: span.color,
             }} />)}
         </div>
-        <div ref={playhead} className="playhead" style={{ left: timeToPercent(current) }}><i /></div>
-        <div ref={playheadHitZone} className="playhead-hit-zone" style={{ left: timeToPercent(current) }}
+        <div ref={playhead} className="playhead" style={{ transform: `translate3d(${timeToX(current)}px, 0, 0)` }}><i /></div>
+        <div ref={playheadHitZone} className="playhead-hit-zone" style={{ transform: `translate3d(${timeToX(current)}px, 0, 0)` }}
           onPointerDown={event => {
             if (event.button !== 0) return
             event.preventDefault()
@@ -688,13 +697,13 @@ export function WaveformTrack({
         </div>
       </div>
     </div>
-    {hoverTip && !contextMenu && <div className="marker-tooltip" style={{
+    {hoverTip && !contextMenu && createPortal(<div className="marker-tooltip" style={{
       left: clamp(hoverTip.x + 12, 8, Math.max(8, window.innerWidth - Math.min(320, Math.max(0, window.innerWidth - 16)) - 8)),
       top: clamp(hoverTip.y - 30, 8, Math.max(8, window.innerHeight - 34)),
     }}>
       {hoverTip.marker.name} · {timeForMarker(dragMarkerId === hoverTip.marker.id && dragTime !== null ? dragTime : hoverTip.marker.timeSec)}
-    </div>}
-    {contextMenu && <div className="marker-context-menu" style={{ left: contextMenu.x, top: contextMenu.y }} onPointerDown={event => event.stopPropagation()}>
+    </div>, document.body)}
+    {contextMenu && createPortal(<div className="marker-context-menu" style={{ left: contextMenu.x, top: contextMenu.y }} onPointerDown={event => event.stopPropagation()}>
       <button onClick={() => {
         onDeleteMarker(contextMenu.marker.id)
         setContextMenu(null)
@@ -703,7 +712,7 @@ export function WaveformTrack({
         onMarker(contextMenu.marker)
         setContextMenu(null)
       }}>⏩ 이 위치로 이동</button>
-    </div>}
+    </div>, document.body)}
     </div>
   </>
 }

@@ -45,18 +45,20 @@ export class BackgroundManager {
   get scrollOffset() { return { x: this.offsetX, y: this.offsetY } }
   getAssets() { return [...this.assets] }
   createSnapshot() {
-    return structuredClone({
-      config: this.config,
+    return {
+      config: { ...this.config },
       offsetX: this.offsetX,
       offsetY: this.offsetY,
-      tween: this.tween,
-    })
+      tween: this.tween ? { ...this.tween, from: { ...this.tween.from }, to: { ...this.tween.to } } : null,
+    }
   }
   restoreSnapshot(snapshot: ReturnType<BackgroundManager['createSnapshot']>) {
-    this.config = structuredClone(snapshot.config)
+    this.config = { ...snapshot.config }
     this.offsetX = snapshot.offsetX
     this.offsetY = snapshot.offsetY
-    this.tween = structuredClone(snapshot.tween)
+    this.tween = snapshot.tween
+      ? { ...snapshot.tween, from: { ...snapshot.tween.from }, to: { ...snapshot.tween.to } }
+      : null
   }
 
   subscribeAssets(listener: (assets: BackgroundAsset[]) => void) {

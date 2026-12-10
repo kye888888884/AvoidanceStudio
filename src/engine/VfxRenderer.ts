@@ -13,10 +13,11 @@ export class VfxRenderer {
   private glitchCanvas: HTMLCanvasElement | null = null
 
   createSnapshot(): Record<string, unknown> {
-    return structuredClone({ effects: this.effects })
+    return { effects: [...this.effects.entries()].map(([key, value]) => [key, { ...value }]) }
   }
   restoreSnapshot(snapshot: Record<string, unknown>) {
-    this.effects = structuredClone(snapshot.effects) as Map<VfxEffectType, EffectState>
+    this.effects = new Map((snapshot.effects as Array<[VfxEffectType, EffectState]>)
+      .map(([key, value]) => [key, { ...value }]))
   }
 
   clear() {

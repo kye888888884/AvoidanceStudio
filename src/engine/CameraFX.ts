@@ -36,10 +36,19 @@ export class CameraFX {
   private transientShakeAge = 0
 
   createSnapshot(): Record<string, unknown> {
-    return structuredClone(Object.fromEntries(Object.entries(this)))
+    return {
+      zoom: this.zoom, angle: this.angle, offsetX: this.offsetX, offsetY: this.offsetY,
+      shake: this.shake, flash: this.flash, flashColor: this.flashColor, glitch: this.glitch,
+      tween: this.tween ? { ...this.tween } : null, flashDecay: this.flashDecay,
+      pulseZoom: this.pulseZoom, pulseShake: this.pulseShake, pulseAge: this.pulseAge,
+      transientShake: this.transientShake, transientShakeDuration: this.transientShakeDuration,
+      transientShakeAge: this.transientShakeAge,
+    }
   }
   restoreSnapshot(snapshot: Record<string, unknown>) {
-    Object.assign(this, structuredClone(snapshot))
+    Object.assign(this, snapshot, {
+      tween: snapshot.tween ? { ...(snapshot.tween as CameraTween) } : null,
+    })
   }
 
   reset(state: TimelineInitState = {}) {

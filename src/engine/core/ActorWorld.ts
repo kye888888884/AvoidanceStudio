@@ -2,7 +2,7 @@ import type { ActorControlEvent, ActorKind, ActorSpawnEvent, BehaviorModule, Ent
 import type { TimelineEventParams } from '../../types/timeline'
 import type { PlatformSurface } from '../PlatformManager'
 import type { Player } from '../Player'
-import type { SpriteManager } from '../SpriteManager'
+import type { PreparedCompositeSprite, SpriteManager } from '../SpriteManager'
 import { Actor } from './Actor'
 import { createBehaviorModule } from './Modules'
 import { SeededRng } from '../SeededRng'
@@ -63,6 +63,13 @@ export class ActorWorld {
   readonly rng = new SeededRng()
   private activeBlockSegment: BlockSegment | null = null
   private sequence = 0
+  private readonly spriteMaterials = new WeakMap<Actor, {
+    sprite: string
+    tint: string
+    fillColor: string
+    outlineColor: string
+    material: PreparedCompositeSprite
+  }>()
 
   constructor(options: ActorWorldOptions = {}) {
     this.width = options.width ?? 800
@@ -196,12 +203,10 @@ export class ActorWorld {
       beatCounter: this.beatCounter,
       rngState: this.rng.snapshot(),
       actors: [...this.actors.values()].map(actor => ({
-        state: structuredClone(Object.fromEntries(
-          Object.entries(actor).filter(([key]) => !['parent', 'children', 'modules'].includes(key)),
-        )),
+        state: actor.cloneActorState(),
         parentId: actor.parent?.instanceId ?? null,
         children: actor.children.map(child => child.instanceId),
-        modules: actor.modules.map(module => structuredClone(Object.fromEntries(Object.entries(module)))),
+        modules: actor.modules.map(module => ({ ...module, definition: { ...module.definition } })),
       })),
     }
   }
@@ -221,11 +226,11 @@ export class ActorWorld {
         instanceId: String(state.instanceId),
         tag: String(state.tag),
       })
-      Object.assign(actor, structuredClone(state))
+      Object.assign(actor, state)
       actor.modules = saved.modules.map(moduleState => {
-        const definition = structuredClone(moduleState.definition) as BehaviorModule
+        const definition = moduleState.definition as BehaviorModule
         const module = createBehaviorModule(definition)
-        Object.assign(module, structuredClone(moduleState))
+        Object.assign(module, moduleState)
         return module
       })
       this.actors.set(actor.instanceId, actor)
@@ -692,14 +697,39 @@ export class ActorWorld {
       }
       const key = actor.sprite === 'bullet' || actor.sprite === 'cherry' ? actor.sprite : undefined
       if (actor.sprite === 'none') continue
-      const drawn = key ? sprites?.drawSprite(ctx, key, actor.x, actor.y, Math.floor(frame * 6 / 50), {
-        scaleX: actor.renderScaleX,
-        scaleY: actor.renderScaleY,
-        rotation: radians(actor.renderAngleDeg),
-        tint: actor.tint,
-        fillColor: actor.fillColor,
-        outlineColor: actor.outlineColor,
-      }) : false
+      let drawn = false
+      if (key && sprites) {
+        const options = {
+          scaleX: actor.renderScaleX,
+          scaleY: actor.renderScaleY,
+          rotation: radians(actor.renderAngleDeg),
+          tint: actor.tint,
+          fillColor: actor.fillColor,
+          outlineColor: actor.outlineColor,
+        }
+        if (key === 'cherry') {
+          let cached = this.spriteMaterials.get(actor)
+          if (!cached || cached.sprite !== actor.sprite || cached.tint !== actor.tint ||
+              cached.fillColor !== actor.fillColor || cached.outlineColor !== actor.outlineColor) {
+            const material = sprites.prepareCompositeSprite(key, options)
+            if (material) {
+              cached = {
+                sprite: actor.sprite,
+                tint: actor.tint,
+                fillColor: actor.fillColor,
+                outlineColor: actor.outlineColor,
+                material,
+              }
+              this.spriteMaterials.set(actor, cached)
+            }
+          }
+          drawn = cached
+            ? sprites.drawPreparedComposite(ctx, cached.material, actor.x, actor.y, Math.floor(frame * 6 / 50), options)
+            : sprites.drawSprite(ctx, key, actor.x, actor.y, Math.floor(frame * 6 / 50), options)
+        } else {
+          drawn = sprites.drawSprite(ctx, key, actor.x, actor.y, Math.floor(frame * 6 / 50), options)
+        }
+      }
       if (drawn) continue
       ctx.save()
       ctx.translate(actor.x, actor.y)

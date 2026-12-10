@@ -81,6 +81,31 @@ export class Actor {
   bouncedThisTick = false
   private previousX: number
 
+  cloneActorState(): Record<string, unknown> {
+    return {
+      id: this.id, instanceId: this.instanceId, tag: this.tag, kind: this.kind,
+      collidable: this.collidable, isPlatform: this.isPlatform, x: this.x, y: this.y,
+      localX: this.localX, localY: this.localY, angle: this.angle, speed: this.speed,
+      hspeed: this.hspeed, vspeed: this.vspeed, scale: this.scale, scaleSpeed: this.scaleSpeed,
+      minScale: this.minScale, maxScale: this.maxScale, wiggleAmp: this.wiggleAmp,
+      wiggleFreq: this.wiggleFreq, visualWiggleEnabled: this.visualWiggleEnabled,
+      wiggleSquash: this.wiggleSquash, renderScaleX: this.renderScaleX, renderScaleY: this.renderScaleY,
+      followDirection: this.followDirection, imageAngleOffset: this.imageAngleOffset,
+      imageAngle: this.imageAngle, imageAngleSpeed: this.imageAngleSpeed,
+      renderAngleDeg: this.renderAngleDeg, lastMoveDirectionDeg: this.lastMoveDirectionDeg,
+      lastMoveAngleDeg: this.lastMoveAngleDeg, tint: this.tint, fillColor: this.fillColor,
+      outlineColor: this.outlineColor, sprite: this.sprite, width: this.width, height: this.height,
+      ageTicks: this.ageTicks, maxTicks: this.maxTicks, frozen: this.frozen, alive: this.alive,
+      visible: this.visible, legacyMirror: this.legacyMirror, ownerEmitterId: this.ownerEmitterId,
+      localAngle: this.localAngle, emitter: this.emitter ? { ...this.emitter } : undefined,
+      previousY: this.previousY, dx: this.dx, dy: this.dy, active: this.active, alpha: this.alpha,
+      blinkPeriodTicks: this.blinkPeriodTicks, bounceEnabled: this.bounceEnabled,
+      bounceCount: this.bounceCount, maxBounces: this.maxBounces,
+      bounceOnExhaust: this.bounceOnExhaust, bouncedThisTick: this.bouncedThisTick,
+      previousX: this.previousX,
+    }
+  }
+
   constructor(blueprint: EntityBlueprint, x: number, y: number, options: ActorOptions = {}) {
     const flags = legacyObjectFlags(blueprint)
     const visual = normalizeBlueprintVisual(blueprint.visual)
