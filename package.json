@@ -1,0 +1,31 @@
+{
+  "name": "avoidancestudio",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "test": "node --test tests",
+    "lint": "oxlint",
+    "preview": "vite preview",
+    "deploy:dev": "powershell -File scripts/start-with-tunnel.ps1 -Mode dev",
+    "deploy:prod": "powershell -File scripts/start-with-tunnel.ps1 -Mode prod"
+  },
+  "dependencies": {
+    "@google/genai": "^3.8.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "oxlint": "^1.94.0",
+    "typescript": "~7.0.2",
+    "vite": "^8.4.0"
+  }
+}

@@ -1,0 +1,100 @@
+.blueprint-library-panel { min-height: 0; flex: 1; overflow-y: auto; padding: 11px; color: #cbd6e3; }
+.blueprint-list-section, .blueprint-editor { margin-bottom: 10px; padding: 9px; border: 1px solid #30394a; border-radius: 6px; background: #1c2431; }
+.blueprint-heading, .blueprint-editor-heading, .blueprint-module-card header, .blueprint-attachment-card header { display: flex; align-items: center; justify-content: space-between; gap: 7px; }
+.blueprint-heading { margin-bottom: 8px; }
+.blueprint-heading > div, .blueprint-editor-heading > div { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.blueprint-heading strong, .blueprint-editor-heading strong { color: #d3deeb; font-size: 11px; }
+.blueprint-heading small, .blueprint-editor-heading small { overflow-wrap: anywhere; color: #77869a; font: 8px 'DM Mono', monospace; }
+.blueprint-heading button, .blueprint-add-row button, .blueprint-editor-actions > button { padding: 6px 8px; border: 1px solid #456b64; border-radius: 4px; background: #263d3b; color: #b6ecdc; font-size: 9px; white-space: nowrap; }
+.blueprint-add-row { display: flex; gap: 5px; margin: 6px 0; }
+.blueprint-add-row select { min-width: 0; flex: 1; }
+.blueprint-heading-actions { display: flex; align-items: center; gap: 5px; }
+.blueprint-sort-toggle { display: flex; overflow: hidden; border: 1px solid #344254; border-radius: 4px; }
+.blueprint-sort-toggle button { padding: 5px 6px; border: 0; border-radius: 0; background: #202a38; color: #9eafc2; font-size: 8px; white-space: nowrap; }
+.blueprint-sort-toggle button.active { background: #263b3b; color: #c6f0e2; }
+.starter-examples { position: relative; }
+.starter-examples summary { padding: 6px 8px; border: 1px solid #456b64; border-radius: 4px; background: #263d3b; color: #b6ecdc; cursor: pointer; font-size: 9px; white-space: nowrap; list-style: none; }
+.starter-examples summary::-webkit-details-marker { display: none; }
+.starter-examples[open] summary { border-color: #77aa9d; }
+.starter-examples-menu { position: absolute; z-index: 20; top: calc(100% + 4px); right: 0; min-width: 190px; padding: 4px; display: grid; gap: 3px; border: 1px solid #3c5260; border-radius: 5px; background: #17212d; box-shadow: 0 8px 20px #080b10cc; }
+.starter-examples-menu button { padding: 7px; border: 0; border-radius: 3px; background: transparent; color: #c6d6e5; text-align: left; font-size: 9px; white-space: nowrap; }
+.starter-examples-menu button:hover { background: #263b3b; color: #d7fff1; }
+.blueprint-library-panel input[type="text"], .blueprint-library-panel input[type="number"], .blueprint-library-panel select { min-width: 0; width: 100%; height: 26px; padding: 0 6px; border: 1px solid #364153; border-radius: 4px; background: #141a25; color: #cbd6e3; font-size: 9px; }
+.blueprint-kind-filters { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; }
+.blueprint-kind-filters button { padding: 4px 6px; border: 1px solid #344254; border-radius: 12px; background: #202a38; color: #9eafc2; font-size: 8px; }
+.blueprint-kind-filters button.active { border-color: #77aa9d; background: #263b3b; color: #c6f0e2; }
+.blueprint-list { display: flex; flex-direction: column; gap: 5px; max-height: 190px; overflow-y: auto; }
+.blueprint-card { width: 100%; padding: 7px; border: 1px solid #344254; border-radius: 5px; background: #202a38; color: inherit; text-align: left; }
+.blueprint-card.active { border-color: #77aa9d; background: #263b3b; }
+.blueprint-card-heading { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.blueprint-card-heading > i { flex: 0 0 auto; font-size: 10px; font-style: normal; }
+.object-category-badge { display: inline-block; padding: 2px 5px; border: 1px solid #536478; border-radius: 3px; color: #b9c9d9; font-size: 8px; font-style: normal; line-height: 1.2; white-space: nowrap; }
+.object-category-badge.bullet { border-color: #8c5860; color: #ffb1b8; }
+.object-category-badge.block { border-color: #4e8290; color: #9ce8f3; }
+.blueprint-card-heading strong { min-width: 0; overflow: hidden; color: #d5e0ec; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.blueprint-card-heading small { margin-left: auto; color: #a7b8cb; font-size: 8px; white-space: nowrap; }
+.blueprint-card-summary { display: block; margin: 4px 0 0 20px; color: #8fa0b4; font: 8px 'DM Mono', monospace; overflow-wrap: anywhere; }
+.blueprint-editor { display: flex; flex-direction: column; gap: 8px; }
+.blueprint-editor-heading { margin-bottom: 1px; }
+.blueprint-editor-heading > div { flex: 1; }
+.blueprint-delete, .blueprint-module-card header button, .blueprint-attachment-card header button { padding: 3px 6px; border: 1px solid #67404b; border-radius: 4px; background: #3a252e; color: #f0a2ad; font-size: 8px; }
+.blueprint-editor fieldset { min-width: 0; margin: 0; padding: 8px; border: 1px solid #344254; border-radius: 5px; }
+.blueprint-editor legend { padding: 0 4px; color: #a9decf; font-size: 9px; }
+.blueprint-editor fieldset > label, .blueprint-module-card > label, .blueprint-attachment-card > label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 7px; color: #9ba8ba; font-size: 8px; }
+.blueprint-number-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 6px 0; }
+.blueprint-number-grid label { min-width: 0; display: flex; flex-direction: column; gap: 4px; color: #9ba8ba; font-size: 8px; }
+.blueprint-library-panel input[type="color"] { width: 100%; height: 26px; padding: 2px; border: 1px solid #364153; border-radius: 4px; background: #141a25; }
+.blueprint-checkbox { flex-direction: row !important; align-items: center; }
+.blueprint-checkbox input { accent-color: #a7e8d6; }
+.blueprint-modules { display: flex; flex-direction: column; gap: 6px; }
+.blueprint-module-card, .blueprint-attachment-card { min-width: 0; padding: 7px; border: 1px solid #344254; border-radius: 5px; background: #202a38; }
+.blueprint-module-card header, .blueprint-attachment-card header { margin-bottom: 6px; }
+.blueprint-module-card header .blueprint-checkbox { flex: 0 0 auto; flex-direction: row; align-items: center; gap: 4px; margin: 0; color: #aab8c8; font-size: 8px; white-space: nowrap; }
+.blueprint-module-card header .blueprint-checkbox input[type="checkbox"] { width: 12px; height: 12px; flex: 0 0 12px; margin: 0; }
+.blueprint-module-card header select { width: auto; min-width: 82px; flex: 1 1 82px; }
+.blueprint-module-card header strong, .blueprint-attachment-card header strong { color: #b8e3d6; font: 9px 'DM Mono', monospace; }
+.blueprint-module-card header > div { display: flex; gap: 3px; }
+.blueprint-module-card header button { min-width: 22px; border-color: #3b4c5d; background: #263345; color: #c9d8e8; }
+.blueprint-module-card header button:disabled { opacity: .35; }
+.blueprint-module-card textarea { width: 100%; min-height: 76px; resize: vertical; padding: 6px; border: 1px solid #364153; border-radius: 4px; background: #141a25; color: #cbd6e3; font: 8px/1.5 'DM Mono', monospace; }
+.blueprint-module-card small { display: block; margin: 4px 0; color: #77869a; font-size: 8px; }
+.blueprint-add-row button:disabled { opacity: .4; }
+.speed-pulse-mode { display: flex; gap: 4px; margin: 5px 0; }
+.speed-pulse-mode button { flex: 1; padding: 5px 6px; border: 1px solid #344254; border-radius: 4px; background: #202a38; color: #9eafc2; font-size: 8px; }
+.speed-pulse-mode button.active { border-color: #77aa9d; background: #263b3b; color: #c6f0e2; }
+.speed-pulse-controls > label:not(.blueprint-checkbox), .spawn-area-controls > label { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; color: #9ba8ba; font-size: 8px; }
+.speed-pulse-controls small { margin-left: 4px; color: #77869a; }
+.blueprint-error { margin: 5px 0; color: #ff8296; font-size: 8px; overflow-wrap: anywhere; }
+.blueprint-editor-actions { display: grid; gap: 5px; }
+.blueprint-editor-actions small { color: #77869a; font: 8px 'DM Mono', monospace; }
+.blueprint-empty { margin: 8px 0; padding: 9px; color: #8391a4; font-size: 9px; line-height: 1.5; }
+.object-category-toggle { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 7px 0; }
+.object-category-toggle button { padding: 7px; border: 1px solid #344254; border-radius: 4px; background: #151c28; color: #aab8c8; font-size: 10px; cursor: pointer; }
+.object-category-toggle button.active { border-color: #77aa9d; background: #263b3b; color: #d7eee8; }
+.sprite-picker { position: relative; margin: 7px 0; }
+.sprite-picker-current { display: flex; align-items: center; gap: 8px; min-height: 48px; }
+.sprite-current-preview { display: grid; flex: 0 0 48px; width: 48px; height: 48px; place-items: center; padding: 0; border: 1px solid #344254; border-radius: 4px; background: #0a0e16; cursor: pointer; }
+.sprite-current-preview canvas, .sprite-thumb canvas { display: block; width: 48px; height: 48px; image-rendering: pixelated; }
+.sprite-current-name { flex: 1; overflow: hidden; color: #c4d2e1; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.sprite-select-button { padding: 5px 7px; border: 1px solid #344254; border-radius: 4px; background: #151c28; color: #c4d2e1; font-size: 9px; cursor: pointer; }
+.sprite-picker-popover { position: fixed; z-index: 2100; width: 228px; padding: 7px; border: 1px solid #465367; border-radius: 6px; background: #111822; box-shadow: 0 8px 20px #000b; }
+.sprite-picker-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+.sprite-picker-grid > button { display: grid; justify-items: center; gap: 3px; min-width: 0; padding: 4px 2px; border: 1px solid #344254; border-radius: 4px; background: #111722; color: #aab8c8; cursor: pointer; }
+.sprite-picker-grid > button.selected { border-color: #77aa9d; background: #263b3b; }
+.sprite-thumb { display: grid; width: 48px; height: 48px; place-items: center; overflow: hidden; background: #0a0e16; }
+.sprite-picker-grid small { max-width: 100%; overflow: hidden; font-size: 7px; text-overflow: ellipsis; white-space: nowrap; }
+.rgba-color-controls { display: flex; align-items: center; gap: 12px; }
+.rgba-color-control { position: relative; }
+.rgba-color-trigger { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border: 1px solid #344254; border-radius: 4px; background: #151c28; color: #c4d2e1; font-size: 9px; cursor: pointer; }
+.rgba-color-swatch { position: relative; display: block; width: 24px; height: 20px; overflow: hidden; border: 1px solid #718094; border-radius: 3px; }
+.rgba-color-swatch-checker, .rgba-color-swatch-color { position: absolute; inset: 0; }
+.rgba-color-swatch-checker { background-color: #252d39; background-image: linear-gradient(45deg, #586170 25%, transparent 25%, transparent 75%, #586170 75%), linear-gradient(45deg, #586170 25%, transparent 25%, transparent 75%, #586170 75%); background-position: 0 0, 4px 4px; background-size: 8px 8px; }
+.rgba-color-popover { position: fixed; z-index: 2000; width: 214px; padding: 9px; border: 1px solid #465367; border-radius: 6px; background: #111822; box-shadow: 0 8px 20px #000b; color: #cbd6e3; }
+.rgba-color-picker, .rgba-alpha-control { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; color: #aab8c8; font-size: 9px; }
+.rgba-color-picker input[type="color"] { width: 42px; height: 27px; padding: 2px; }
+.rgba-alpha-control { display: block; }
+.rgba-alpha-control span { display: flex; justify-content: space-between; margin-bottom: 3px; }
+.rgba-alpha-control output { color: #d7e1eb; font: 9px 'DM Mono', monospace; }
+.rgba-alpha-control input[type="range"] { width: 100%; accent-color: #a7e8d6; }
+.rgba-color-presets { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.rgba-color-presets button { width: 22px; height: 22px; justify-self: center; border: 1px solid #8794a5; border-radius: 4px; cursor: pointer; }

@@ -1,0 +1,3 @@
+cd E:\Projects\AvoidanceStudio
+npm run build
+pm2 start .\node_modules\vite\bin\vite.js --name "avoidance-studio" '--' preview --host 127.0.0.1 --port 4173

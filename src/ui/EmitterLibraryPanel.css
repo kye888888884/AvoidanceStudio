@@ -1,0 +1,37 @@
+.emitter-library-panel { min-height: 0; flex: 1; overflow-y: auto; padding: 12px; color: #cbd6e3; }
+.emitter-library-list, .emitter-definition-editor { margin-bottom: 12px; padding: 10px; border: 1px solid #30394a; border-radius: 6px; background: #1c2431; }
+.emitter-library-heading, .emitter-editor-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.emitter-library-heading > div, .emitter-editor-heading > div { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.emitter-library-heading strong, .emitter-editor-heading strong { color: #d3deeb; font-size: 11px; }
+.emitter-library-heading small, .emitter-editor-heading small, .emitter-place-target { color: #77869a; font: 8px 'DM Mono', monospace; overflow-wrap: anywhere; }
+.emitter-library-heading button, .emitter-apply-behavior { padding: 5px 8px; border: 1px solid #456b64; border-radius: 4px; background: #263d3b; color: #b6ecdc; font-size: 9px; white-space: nowrap; }
+.emitter-definition-list { display: flex; flex-direction: column; gap: 5px; max-height: 170px; overflow-y: auto; }
+.emitter-definition-card { width: 100%; padding: 7px 8px; border: 1px solid #344254; border-radius: 5px; background: #202a38; color: inherit; text-align: left; }
+.emitter-definition-card.active { border-color: #77aa9d; background: #263b3b; }
+.emitter-definition-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.emitter-definition-title > i { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; box-shadow: 0 0 6px currentColor; }
+.emitter-definition-title strong { min-width: 0; overflow: hidden; color: #d5e0ec; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.emitter-definition-title small { margin-left: auto; padding: 2px 5px; border-radius: 8px; background: #303e50; color: #a7b8cb; font-size: 8px; white-space: nowrap; }
+.emitter-definition-summary { display: block; margin: 5px 0 0 14px; color: #8fa0b4; font: 8px 'DM Mono', monospace; }
+.emitter-library-empty { margin: 8px 0 0; color: #8391a4; font-size: 9px; line-height: 1.5; }
+.emitter-no-selection { padding: 12px; }
+.emitter-definition-editor { display: flex; flex-direction: column; gap: 8px; }
+.emitter-editor-heading { margin-bottom: 0; }
+.emitter-editor-heading > div { flex: 1; }
+.emitter-editor-color { width: 10px; height: 10px; flex: 0 0 10px; border-radius: 50%; }
+.emitter-definition-editor > label { display: flex; flex-direction: column; gap: 4px; color: #9ba8ba; font-size: 8px; }
+.emitter-definition-editor input[type="text"], .emitter-definition-editor input[type="number"], .emitter-definition-editor select { min-width: 0; width: 100%; height: 26px; padding: 0 6px; border: 1px solid #364153; border-radius: 4px; background: #141a25; color: #cbd6e3; font-size: 9px; }
+.emitter-definition-numbers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.emitter-definition-numbers label, .emitter-definition-colors label { min-width: 0; display: flex; flex-direction: column; gap: 4px; color: #9ba8ba; font-size: 8px; }
+.emitter-definition-colors { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+.emitter-definition-colors input[type="color"] { width: 100%; height: 26px; padding: 2px; border: 1px solid #364153; border-radius: 4px; background: #141a25; }
+.emitter-definition-editor .emitter-definition-visible { flex-direction: row; align-items: center; }
+.emitter-definition-visible input { accent-color: #a7e8d6; }
+.emitter-definition-editor textarea { width: 100%; min-height: 90px; resize: vertical; padding: 7px; border: 1px solid #364153; border-radius: 4px; background: #141a25; color: #cbd6e3; font: 9px/1.5 'DM Mono', monospace; }
+.emitter-editor-error { margin: 0; color: #ff8296; font-size: 9px; overflow-wrap: anywhere; }
+.emitter-apply-behavior { align-self: flex-start; }
+.emitter-library-actions { display: grid; grid-template-columns: 1fr auto auto; gap: 5px; margin-top: 3px; }
+.emitter-library-actions button { min-height: 28px; padding: 0 7px; border: 1px solid #3b4c5d; border-radius: 4px; background: #263345; color: #c9d8e8; font-size: 8px; white-space: nowrap; }
+.emitter-library-actions .emitter-place-action { border-color: #456b64; background: #263d3b; color: #b6ecdc; }
+.emitter-library-actions .emitter-delete-action { border-color: #67404b; background: #3a252e; color: #f0a2ad; }
+.emitter-place-target { margin-top: -3px; }

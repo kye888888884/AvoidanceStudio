@@ -1,0 +1,12 @@
+.background-modal-overlay { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 22px; background: rgba(5, 8, 14, .78); }
+.background-modal { width: min(680px, 100%); max-height: min(780px, 90vh); display: flex; flex-direction: column; overflow: hidden; border: 1px solid #3c4658; border-radius: 10px; background: #1a202d; box-shadow: 0 24px 80px rgba(0,0,0,.5); color: #d7dfeb; }
+.background-modal > header { display: flex; justify-content: space-between; align-items: flex-start; padding: 20px 22px 15px; border-bottom: 1px solid #30394a; }
+.background-modal h2 { margin: 0; font-size: 16px; }.background-modal header p { margin: 7px 0 0; color: #8592a5; font-size: 10px; }.background-modal code { color: #a7e8d6; }
+.background-modal-close { border: 0; background: transparent; color: #9ba7b9; font-size: 24px; line-height: 1; }
+.background-modal-body { padding: 18px 22px 22px; overflow: auto; }
+.background-dropzone { width: 100%; min-height: 90px; display: flex; flex-direction: column; justify-content: center; gap: 8px; border: 1px dashed #5d8c80; border-radius: 7px; background: #202b38; color: #c7e9df; cursor: pointer; }.background-dropzone span { color: #8190a3; font-size: 10px; }.background-dropzone:disabled { opacity: .6; cursor: wait; }
+.background-modal-error { margin-top: 12px; color: #ff9aab; font-size: 11px; }.background-assets-empty { padding: 28px 0; text-align: center; color: #768397; font-size: 11px; }
+.background-assets-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; margin-top: 16px; }
+.background-asset-card { min-width: 0; display: flex; align-items: center; gap: 10px; padding: 8px; border: 1px solid #30394a; border-radius: 6px; background: #202735; }
+.background-asset-card img { width: 64px; height: 54px; object-fit: contain; background: #10151e; border-radius: 3px; }.background-asset-info { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }.background-asset-info strong { color: #a7e8d6; font: 10px 'DM Mono', monospace; }.background-asset-info span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #a3adbd; font-size: 9px; }.background-asset-info small { color: #748195; font: 8px 'DM Mono', monospace; }
+.background-asset-card > button { border: 1px solid #5b404c; border-radius: 4px; background: #38272f; color: #f0a8b8; padding: 5px 8px; font-size: 9px; }.background-asset-card > button:disabled { opacity: .5; }

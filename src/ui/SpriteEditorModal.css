@@ -1,0 +1,45 @@
+.sprite-mask-backdrop { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 24px; background: rgba(5,7,13,.78); backdrop-filter: blur(5px); }
+.sprite-mask-modal { width: min(1180px, 96vw); max-height: min(850px, 92vh); display: flex; flex-direction: column; overflow: hidden; border: 1px solid #3a4558; border-radius: 10px; background: #171c28; box-shadow: 0 24px 90px #000b; }
+.sprite-mask-header { min-height: 66px; padding: 0 20px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #303747; }
+.sprite-mask-header > div { display: flex; align-items: center; gap: 12px; }
+.sprite-mask-header > div > span { font-size: 23px; }
+.sprite-mask-header h2 { margin: 0; font-size: 14px; }
+.sprite-mask-header small { display: block; margin-top: 4px; color: #78859a; font: 9px 'DM Mono', monospace; letter-spacing: .08em; }
+.sprite-mask-close { width: 32px; height: 32px; border: 1px solid #394355; border-radius: 5px; background: #222937; color: #bdc8d8; font-size: 23px; line-height: 1; }
+.sprite-mask-content { display: grid; grid-template-columns: 175px minmax(260px, 1fr) 285px; gap: 16px; padding: 16px; min-height: 0; overflow: auto; }
+.sprite-mask-list { display: flex; flex-direction: column; gap: 6px; }
+.sprite-mask-list button { padding: 10px; border: 1px solid transparent; border-radius: 5px; background: #202634; color: #aeb9ca; text-align: left; }
+.sprite-mask-list button.selected { border-color: #60958b; background: #273d3d; color: #c9f3e7; }
+.sprite-mask-list button span, .sprite-mask-list button small { display: block; }
+.sprite-mask-list button span { font-size: 11px; }
+.sprite-mask-list button small { margin-top: 4px; color: #728196; font: 9px 'DM Mono', monospace; }
+.sprite-mask-preview { min-width: 0; display: flex; flex-direction: column; }
+.sprite-mask-preview-title { display: flex; justify-content: space-between; align-items: center; min-height: 25px; color: #d3dbe7; font-size: 11px; }
+.sprite-mask-preview-title span { color: #8290a4; font: 9px 'DM Mono', monospace; }
+.sprite-mask-canvas-wrap { flex: 1; min-height: 280px; max-height: 460px; margin-top: 8px; overflow: auto; display: grid; place-items: center; border: 1px solid #343d4e; border-radius: 5px; background: #101520; }
+.sprite-mask-canvas-wrap canvas { display: block; max-width: 100%; max-height: 100%; image-rendering: pixelated; touch-action: none; cursor: crosshair; }
+.sprite-mask-loading { color: #8995a8; font-size: 11px; }
+.sprite-frame-controls { display: flex; align-items: center; gap: 9px; margin-top: 10px; }
+.sprite-frame-controls button, .sprite-tool-switch button, .sprite-origin-presets button { border: 1px solid #394355; border-radius: 4px; background: #222937; color: #bdc8d8; padding: 6px 9px; font-size: 10px; white-space: nowrap; }
+.sprite-frame-controls input { flex: 1; min-width: 50px; accent-color: #9de3d2; }
+.sprite-frame-controls span { color: #8996a9; font: 9px 'DM Mono', monospace; white-space: nowrap; }
+.sprite-tool-switch { display: flex; gap: 7px; margin-top: 10px; }
+.sprite-tool-switch button.active { border-color: #65a294; color: #baf1df; background: #294540; }
+.sprite-mask-help { margin: 9px 0 0; color: #78869a; font-size: 10px; line-height: 1.6; }
+.sprite-mask-settings { padding: 12px; border: 1px solid #30394a; border-radius: 6px; background: #1d2431; }
+.sprite-mask-settings-title { margin: 2px 0 12px; color: #a5e5d4; font: 9px 'DM Mono', monospace; letter-spacing: .08em; }
+.sprite-mask-settings-title:not(:first-child) { margin-top: 22px; }
+.sprite-mask-number-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+.sprite-mask-number-pair label, .sprite-mask-shape { display: flex; flex-direction: column; gap: 5px; color: #9ca9bb; font-size: 10px; }
+.sprite-mask-number-pair input, .sprite-mask-shape select { width: 100%; height: 30px; padding: 0 7px; border: 1px solid #384254; border-radius: 4px; outline: 0; background: #141a25; color: #d1d9e5; font: 11px 'DM Mono', monospace; }
+.sprite-origin-presets { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
+.sprite-origin-presets button { padding: 5px 6px; font: 9px 'DM Mono', monospace; }
+.sprite-mask-shape { margin-bottom: 10px; }
+.sprite-mask-wide-button { width: 100%; min-height: 32px; margin-top: 9px; border: 1px solid #4f8178; border-radius: 4px; background: #263d3b; color: #b9edde; font-size: 10px; }
+.sprite-mask-wide-button.player-apply { border-color: #414c60; background: #252d3b; color: #c5cede; }
+.sprite-mask-error { color: #ff8296; font-size: 10px; line-height: 1.5; overflow-wrap: anywhere; }
+@media (max-width: 860px) {
+  .sprite-mask-content { grid-template-columns: 145px minmax(220px, 1fr); }
+  .sprite-mask-settings { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .sprite-mask-settings-title:not(:first-child) { margin-top: 2px; }
+}
