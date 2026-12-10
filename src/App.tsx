@@ -13,7 +13,7 @@ import type { BackgroundAsset, BackgroundManager } from './engine/BackgroundMana
 import type { SpriteManager } from './engine/SpriteManager'
 import { tilesetRegistry } from './engine/TilesetRegistry'
 import { demoTimeline } from './presets/demoTimeline'
-import { normalizeBlueprintVisual } from './types/blueprint'
+import { getBlueprintEmitters, normalizeBlueprintEmitters, normalizeBlueprintVisual } from './types/blueprint'
 import type { EntityBlueprint } from './types/blueprint'
 import { createDefaultArenaBlocks, DEFAULT_MARKER_COLOR, MARKER_COLOR_PALETTE, sortMarkersByTime, validateProject } from './types/timeline'
 import { normalizeProjectBackgrounds } from './types/timeline'
@@ -984,6 +984,7 @@ function App() {
           if (spawn?.blueprintId === blueprint.id ||
               (generatedEmitterId !== null && event.type === 'spawn_emitter' &&
               event.params.emitterDefId === generatedEmitterId)) return []
+          if (event.type === 'set_emitter' && event.params.targetBlueprintId === blueprint.id) return []
           const control = event.control ?? event.params.control
           if (control?.targetBlueprintId === blueprint.id) {
             const nextControl = { ...control }
@@ -1000,14 +1001,18 @@ function App() {
           return [event]
         }),
       }))
-      next.blueprints = (next.blueprints ?? []).map(owner => ({
-        ...owner,
-        emitter: owner.emitter?.spawnBlueprintId === blueprint.id
-          ? { ...owner.emitter, enabled: false, spawnBlueprintId: '' }
-          : owner.emitter,
-        attachments: owner.attachments?.filter(attachment => attachment.blueprintId !== blueprint.id),
-        modules: owner.modules.filter(module => module.type !== 'Split' || module.spawnBlueprintId !== blueprint.id),
-      }))
+      next.blueprints = (next.blueprints ?? []).map(owner => {
+        const emitters = getBlueprintEmitters(owner).map(emitter => emitter.spawnBlueprintId === blueprint.id
+          ? { ...emitter, enabled: false, spawnBlueprintId: '' }
+          : emitter)
+        return {
+          ...owner,
+          emitter: emitters[0],
+          emitters,
+          attachments: owner.attachments?.filter(attachment => attachment.blueprintId !== blueprint.id),
+          modules: owner.modules.filter(module => module.type !== 'Split' || module.spawnBlueprintId !== blueprint.id),
+        }
+      })
       next.blockSegments = next.blockSegments?.map(segment => ({
         ...segment,
         blocks: segment.blocks.map(block => {
@@ -1041,7 +1046,7 @@ function App() {
     }
     const raw = value as EntityBlueprint
     const incoming: EntityBlueprint = {
-      ...raw,
+      ...normalizeBlueprintEmitters(raw),
       updatedAt: Date.now(),
       visual: normalizeBlueprintVisual(raw.visual),
     }
@@ -1082,7 +1087,9 @@ function App() {
       const current = projectRef.current
       const tags = new Set<string>()
       for (const blueprint of current.blueprints ?? []) {
-        if (blueprint.emitter?.bulletTag) tags.add(blueprint.emitter.bulletTag)
+        for (const emitter of getBlueprintEmitters(blueprint)) {
+          if (emitter.bulletTag) tags.add(emitter.bulletTag)
+        }
       }
       for (const marker of current.markers) {
         for (const event of marker.events) {

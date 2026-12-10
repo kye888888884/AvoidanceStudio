@@ -46,6 +46,11 @@
 .blueprint-library-panel input[type="color"] { width: 100%; height: 26px; padding: 2px; border: 1px solid #364153; border-radius: 4px; background: #141a25; }
 .blueprint-checkbox { flex-direction: row !important; align-items: center; }
 .blueprint-checkbox input { accent-color: #a7e8d6; }
+.emitter-card-list { display: grid; gap: 5px; margin: 6px 0; }
+.emitter-card { display: flex; align-items: center; gap: 5px; padding: 5px; border: 1px solid #344254; border-radius: 4px; background: #111a26; }
+.emitter-card .blueprint-checkbox { margin: 0; white-space: nowrap; }
+.emitter-card input[type="text"] { min-width: 0; flex: 1; }
+.emitter-card button { flex: 0 0 auto; padding: 3px 5px; font-size: 8px; }
 .blueprint-modules { display: flex; flex-direction: column; gap: 6px; }
 .blueprint-module-card, .blueprint-attachment-card { min-width: 0; padding: 7px; border: 1px solid #344254; border-radius: 5px; background: #202a38; }
 .blueprint-module-card header, .blueprint-attachment-card header { margin-bottom: 6px; }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createServer } from 'vite'
 
 let server, Player, BulletPool, AvoidanceEngine, ActorWorld, BackgroundManager, CameraFX, PlatformManager, SpriteManager, SfxManager, AudioTimeline, MusicAnalyzer, EmitterManager, demoTimeline, validateProject, normalizeProjectBackgrounds, normalizeBlueprintVisual, sortMarkersByTime, deriveEmitterTimelineSpans
-let nextRaf = 0
+let nextRaf = 0, getBlueprintEmitters, normalizeBlueprintEmitters
 const context = new Proxy({}, { get: (target, key) => target[key] ?? (() => {}), set: (target, key, value) => (target[key] = value, true) })
 const canvas = () => ({ width: 800, height: 608, getContext: () => context })
 
@@ -28,6 +28,7 @@ before(async () => {
   ;({ validateProject } = await server.ssrLoadModule('/src/types/timeline.ts'))
   ;({ normalizeProjectBackgrounds } = await server.ssrLoadModule('/src/types/timeline.ts'))
   ;({ normalizeBlueprintVisual } = await server.ssrLoadModule('/src/types/blueprint.ts'))
+  ;({ getBlueprintEmitters, normalizeBlueprintEmitters } = await server.ssrLoadModule('/src/types/blueprint.ts'))
   ;({ sortMarkersByTime } = await server.ssrLoadModule('/src/types/timeline.ts'))
 })
 after(async () => { await server.close() })
@@ -105,6 +106,47 @@ test('ActorWorld steps a path anchor, four orbit emitters, timelines, splits and
   world.applyControl({ targetTag: '*', action: 'destroy' })
   world.step50fps()
   assert.equal(world.actors.size, 0)
+})
+
+test('multiple emitters stay independently controllable and legacy emitters normalize', () => {
+  const legacy = { id: 'legacy', name: 'Legacy', emitter: {
+    spawnBlueprintId: 'target', pattern: 'ring', intervalTicks: 1, count: 1, speed: 0,
+  }, modules: [] }
+  assert.equal(getBlueprintEmitters(legacy)[0].id, 'emitter_1')
+  assert.equal(normalizeBlueprintEmitters(legacy).emitters[0].name, '발사기 1')
+
+  const world = new ActorWorld()
+  world.setBlueprints([
+    { id: 'first', name: 'First', modules: [] },
+    { id: 'second', name: 'Second', modules: [] },
+    {
+      id: 'source', name: 'Source', modules: [], emitters: [
+        { id: 'left', name: 'Left', enabled: false, spawnBlueprintId: 'first', pattern: 'ring', intervalTicks: 1, count: 1, speed: 0 },
+        { id: 'right', name: 'Right', enabled: false, spawnBlueprintId: 'second', pattern: 'ring', intervalTicks: 1, count: 1, speed: 0 },
+      ],
+    },
+  ])
+  world.spawn({ blueprintId: 'source', instanceId: 'source-1', x: 400, y: 200 })
+  world.applyEmitterControl({ targetBlueprintId: 'source', emitterId: 'right', enabled: true })
+  world.step50fps()
+  assert.equal([...world.actors.values()].filter(actor => actor.id === 'first').length, 0)
+  assert.equal([...world.actors.values()].filter(actor => actor.id === 'second').length, 1)
+
+  const futureWorld = new ActorWorld()
+  futureWorld.setBlueprints([
+    { id: 'target', name: 'Target', modules: [] },
+    {
+      id: 'future-source', name: 'Future source', modules: [], emitters: [
+        { id: 'future', enabled: false, spawnBlueprintId: 'target', pattern: 'ring', intervalTicks: 10, count: 1, speed: 0 },
+      ],
+    },
+  ])
+  futureWorld.setRuntimeEmitterOverrides(new Map([[
+    'future-source::future', { enabled: true, intervalTicks: 1, count: 2 },
+  ]]))
+  futureWorld.spawn({ blueprintId: 'future-source', instanceId: 'future-source-1', x: 400, y: 200 })
+  futureWorld.step50fps()
+  assert.equal([...futureWorld.actors.values()].filter(actor => actor.id === 'target').length, 2)
 })
 
 test('Gravity accumulates with a Linear module regardless of their configured order', () => {

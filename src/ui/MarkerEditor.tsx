@@ -1,6 +1,7 @@
 import { memo, useState } from 'react'
 import type { BackgroundAsset } from '../engine/BackgroundManager'
 import type { ActorControlEvent, ActorSpawnEvent, EntityBlueprint } from '../types/blueprint'
+import { getBlueprintEmitters } from '../types/blueprint'
 import { DEFAULT_MARKER_COLOR } from '../types/timeline'
 import type { EmitterDefinition, EmitterPattern, EventType, PatternMacroType, TimelineEvent, TimelineMarker } from '../types/timeline'
 import type { NumberOrRange } from '../types/randomRange'
@@ -19,10 +20,11 @@ interface MarkerEditorProps {
 }
 
 const color = (value: string | undefined) => /^#[0-9a-f]{6}$/i.test(value ?? '') ? value! : '#000000'
-const eventTypes: EventType[] = ['spawn', 'control', 'bg_effect', 'screen_effect', 'reset_scene']
+const eventTypes: EventType[] = ['spawn', 'control', 'set_emitter', 'bg_effect', 'screen_effect', 'reset_scene']
 const eventLabels: Partial<Record<EventType, string>> = {
   spawn: '오브젝트 생성',
   control: '오브젝트 제어 (수정/제거)',
+  set_emitter: '발사기 제어',
   bg_effect: '배경 효과',
   screen_effect: '화면 효과',
   reset_scene: '씬 초기화',
@@ -154,6 +156,12 @@ function eventSummary(event: TimelineEvent, blueprints: EntityBlueprint[]) {
       : query?.trim() ? `전체 · #${query.trim()}` : '전체'
     return `⚙️ ${targetLabel} ${control?.action ?? '제어'}`
   }
+  if (event.type === 'set_emitter') {
+    const blueprint = blueprints.find(item => item.id === event.params.targetBlueprintId)
+    const emitter = blueprint && getBlueprintEmitters(blueprint)
+      .find(item => item.id === event.params.emitterId)
+    return `🔫 ${blueprint?.name ?? '오브젝트'} · ${emitter?.name ?? '전체 발사기'}`
+  }
   if (event.type === 'bg_effect' || event.type === 'bg_change') {
     return `🌌 배경(${event.params.procedural ?? event.params.type ?? '전환'})`
   }
@@ -205,7 +213,7 @@ export const MarkerEditor = memo(function MarkerEditor({
       return { ...next, params: { ...next.params, __savedByType: savedByType } }
     }))
   }
-  const updateParam = (index: number, key: string, value: string | number | boolean | undefined) => {
+  const updateParam = (index: number, key: string, value: string | number | boolean | NumberOrRange | undefined) => {
     const event = marker.events[index]
     const params = { ...event.params }
     if (value === undefined || value === '') delete params[key]
@@ -296,6 +304,10 @@ export const MarkerEditor = memo(function MarkerEditor({
       params = { spawn: { blueprintId: blueprints[0]?.id ?? '', x: 400, y: 150 } }
     } else if (type === 'control') {
       params = { control: { targetTag: '', action: 'destroy' } }
+    } else if (type === 'set_emitter') {
+      params = {
+        targetBlueprintId: blueprints[0]?.id ?? '', emitterId: 'all', applyScope: 'both',
+      }
     } else if (type === 'flash') {
       params = { color: '#ffffff', duration: 0.5, intensity: 0.5 }
     } else if (type === 'spawn_emitter') {
@@ -364,6 +376,11 @@ export const MarkerEditor = memo(function MarkerEditor({
             }
               const defaults = type === 'spawn' ? {
                 spawn: event.params.spawn ?? { blueprintId: blueprints[0]?.id ?? '', x: 400, y: 150 },
+              }
+              : type === 'set_emitter' ? {
+                targetBlueprintId: event.params.targetBlueprintId ?? blueprints[0]?.id ?? '',
+                emitterId: event.params.emitterId ?? 'all',
+                applyScope: event.params.applyScope ?? 'both',
               }
                 : type === 'control' ? {
                   control: event.params.control ?? { targetTag: '', action: 'destroy' },
@@ -731,6 +748,77 @@ export const MarkerEditor = memo(function MarkerEditor({
             <label>발판 색상<input type="color" value={color(event.params.color ?? '#69e9d1')}
               onChange={change => updateParam(index, 'color', change.target.value)} /></label>
           </>}
+        </>}
+        {event.type === 'set_emitter' && <>
+          <label>대상 오브젝트
+            <select value={event.params.targetBlueprintId ?? ''}
+              onChange={change => {
+                const targetBlueprintId = change.target.value
+                updateParam(index, 'targetBlueprintId', targetBlueprintId)
+                updateParam(index, 'emitterId', 'all')
+              }}>
+              {blueprints.map(blueprint => <option key={blueprint.id} value={blueprint.id}>{blueprint.name}</option>)}
+            </select>
+          </label>
+          <label>대상 발사기
+            <select value={event.params.emitterId ?? 'all'}
+              onChange={change => updateParam(index, 'emitterId', change.target.value)}>
+              <option value="all">전체 발사기</option>
+              {getBlueprintEmitters(blueprints.find(item => item.id === event.params.targetBlueprintId) ?? {
+                id: '', name: '', modules: [],
+              }).map(emitter => <option key={emitter.id} value={emitter.id}>{emitter.name ?? emitter.id}</option>)}
+            </select>
+          </label>
+          <label>인스턴스 ID 필터
+            <input value={event.params.targetInstanceId ?? ''} maxLength={64}
+              onChange={change => updateParam(index, 'targetInstanceId', change.target.value || undefined)} />
+          </label>
+          <label>태그 필터
+            <input value={event.params.targetTag ?? ''} maxLength={64}
+              onChange={change => updateParam(index, 'targetTag', change.target.value || undefined)} />
+          </label>
+          <label>적용 범위
+            <select value={event.params.applyScope ?? 'both'}
+              onChange={change => updateParam(index, 'applyScope', change.target.value)}>
+              <option value="both">현재 + 이후 생성</option>
+              <option value="existing_only">현재 활성 인스턴스만</option>
+              <option value="future_only">이후 생성분만</option>
+            </select>
+          </label>
+          <label>활성 상태
+            <select value={event.params.enabled === undefined ? '' : String(event.params.enabled)}
+              onChange={change => updateParam(index, 'enabled', change.target.value === '' ? undefined : change.target.value === 'true')}>
+              <option value="">변경 안 함</option><option value="true">켜기 (ON)</option><option value="false">끄기 (OFF)</option>
+            </select>
+          </label>
+          <details>
+            <summary>세부 옵션 덮어쓰기</summary>
+            <div className="advanced-physics-grid">
+              {([
+                ['intervalTicks', '발사 주기', 1, 30000, 1],
+                ['count', '탄 수', 1, 1000, 1],
+                ['speed', '속도', 0, 100, 0.1],
+                ['angleOffset', '각도 오프셋', -360, 360, 1],
+                ['spreadDeg', '부채꼴 각도', 0, 360, 1],
+              ] as const).map(([key, label, min, max, step]) => <div key={key} className="event-checkbox">
+                <label><input type="checkbox" checked={event.params[`override_${key}`] ?? false}
+                  onChange={change => updateParam(index, `override_${key}`, change.target.checked)} /> {label}</label>
+                <fieldset disabled={!event.params[`override_${key}`]}>
+                  <RandomizableNumberInput label="" value={event.params[key]}
+                    defaultValue={key === 'intervalTicks' ? 10 : key === 'count' ? 1 : 0}
+                    min={min} max={max} step={step} integer={key === 'intervalTicks' || key === 'count'}
+                    onCommit={value => updateParam(index, key, value)} />
+                </fieldset>
+              </div>)}
+            </div>
+            <label className="event-checkbox"><input type="checkbox" checked={event.params.override_spawnBlueprintId ?? false}
+              onChange={change => updateParam(index, 'override_spawnBlueprintId', change.target.checked)} /> 발사 대상 탄막</label>
+            <select disabled={!event.params.override_spawnBlueprintId} value={event.params.spawnBlueprintId ?? ''}
+              onChange={change => updateParam(index, 'spawnBlueprintId', change.target.value || undefined)}>
+              <option value="">선택...</option>
+              {blueprints.map(blueprint => <option key={blueprint.id} value={blueprint.id}>{blueprint.name}</option>)}
+            </select>
+          </details>
         </>}
         {event.type === 'spawn_emitter' && <>
           <label>오브젝트 발사 설정

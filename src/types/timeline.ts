@@ -1,5 +1,5 @@
-import type { ActorControlEvent, ActorSpawnEvent, EntityBlueprint } from './blueprint'
-import { normalizeBlueprintVisual } from './blueprint'
+import type { ActorControlEvent, ActorSpawnEvent, EntityBlueprint, EmitterConfig } from './blueprint'
+import { getBlueprintEmitters, normalizeBlueprintEmitters, normalizeBlueprintVisual } from './blueprint'
 import { parseRgba } from '../utils/color'
 import type { NumberOrRange } from './randomRange'
 import { isNumberOrRange } from './randomRange'
@@ -8,7 +8,28 @@ export type EventType =
   | 'ring' | 'polygon' | 'spiral' | 'aimed' | 'laser' | 'camera' | 'flash' | 'background'
   | 'bullet_control' | 'vfx' | 'platform' | 'spawn_emitter' | 'modify_emitter' | 'destroy_emitter'
   | 'bg_change' | 'camera_change' | 'vfx_change' | 'bg_effect' | 'screen_effect'
-  | 'pattern_macro' | 'spawn' | 'control' | 'reset_scene'
+  | 'pattern_macro' | 'spawn' | 'control' | 'reset_scene' | 'set_emitter'
+export type EmitterApplyScope = 'both' | 'existing_only' | 'future_only'
+export interface SetEmitterEventParams {
+  targetBlueprintId: string
+  targetInstanceId?: string
+  targetTag?: string
+  emitterId: string
+  applyScope?: EmitterApplyScope
+  enabled?: boolean
+  intervalTicks?: NumberOrRange
+  count?: NumberOrRange
+  speed?: NumberOrRange
+  angleOffset?: NumberOrRange
+  spreadDeg?: NumberOrRange
+  spawnBlueprintId?: string
+  override_intervalTicks?: boolean
+  override_count?: boolean
+  override_speed?: boolean
+  override_angleOffset?: boolean
+  override_spreadDeg?: boolean
+  override_spawnBlueprintId?: boolean
+}
 export type BulletSpriteType =
   | 'cherry' | 'cherry_glow_cyan' | 'cherry_red' | 'cherry_outline_white' | 'none'
   | 'bullet' | 'orb' | 'needle' | 'star' | 'block' | 'sprCherry'
@@ -110,6 +131,13 @@ export interface TimelineRange {
 export interface TimelineEventParams extends Record<string, any> {
   spawn?: ActorSpawnEvent
   control?: ActorControlEvent
+  targetBlueprintId?: string
+  targetInstanceId?: string
+  targetTag?: string
+  emitterId?: string
+  applyScope?: EmitterApplyScope
+  enabled?: boolean
+  spawnBlueprintId?: string
   imageId?: string
   procedural?: BackgroundProceduralType
   beatPulse?: number
@@ -380,7 +408,7 @@ export function sortMarkersByTime(markers: TimelineMarker[]): TimelineMarker[] {
 
 const types = new Set<EventType>([
   'spawn_emitter', 'modify_emitter', 'destroy_emitter', 'bullet_control', 'bg_change', 'camera_change',
-  'vfx_change', 'bg_effect', 'screen_effect', 'platform', 'flash', 'spawn', 'control', 'reset_scene',
+  'vfx_change', 'bg_effect', 'screen_effect', 'platform', 'flash', 'spawn', 'control', 'reset_scene', 'set_emitter',
 ])
 const spriteKeys = new Set([
   'player_idle', 'player_run', 'player_jump', 'player_fall', 'cherry', 'cherry_glow_cyan',
@@ -406,6 +434,32 @@ const validSpawnArea = (value: unknown) => object(value) &&
   ['per_burst', 'per_bullet'].includes(String(value.randomMode)) &&
   ['minX', 'maxX', 'minY', 'maxY', 'radius'].every(key => finite(value[key])) &&
   Number(value.radius) >= 0
+const validEmitterConfig = (value: unknown, requireId: boolean) => {
+  if (!object(value) ||
+      requireId && (typeof value.id !== 'string' || !value.id.trim()) ||
+      value.name !== undefined && typeof value.name !== 'string' ||
+      value.enabled !== undefined && typeof value.enabled !== 'boolean' ||
+      value.enabled !== false && (typeof value.spawnBlueprintId !== 'string' || !value.spawnBlueprintId) ||
+      !emitterPatterns.has(value.pattern as EmitterPattern) ||
+      !validNumberRange(value.intervalTicks, 1, 30000, true) ||
+      !finite(value.count) || value.count < 1 || value.count > 1000 || !Number.isInteger(value.count) ||
+      !validNumberRange(value.speed, 0, 100) ||
+      value.angle !== undefined && !finiteOrRange(value.angle) ||
+      value.spawnRelativeToPlayerPos !== undefined && typeof value.spawnRelativeToPlayerPos !== 'boolean' ||
+      value.angleRelativeToPlayer !== undefined && typeof value.angleRelativeToPlayer !== 'boolean' ||
+      value.attachToParent !== undefined && typeof value.attachToParent !== 'boolean' ||
+      value.emitOnceOnSpawn !== undefined && typeof value.emitOnceOnSpawn !== 'boolean' ||
+      value.armLayout !== undefined && (!object(value.armLayout) ||
+        typeof value.armLayout.enabled !== 'boolean' ||
+        !finite(value.armLayout.armCount) || !Number.isInteger(value.armLayout.armCount) || value.armLayout.armCount < 1 ||
+        !finite(value.armLayout.bulletsPerArm) || !Number.isInteger(value.armLayout.bulletsPerArm) || value.armLayout.bulletsPerArm < 1 ||
+        !finite(value.armLayout.spacing) || value.armLayout.spacing < 0 ||
+        !finite(value.armLayout.startRadius) || value.armLayout.startRadius < 0) ||
+      !optionalFinite(value, ['spreadDeg', 'spinSpeed']) ||
+      value.bulletTag !== undefined && typeof value.bulletTag !== 'string' ||
+      value.spawnArea !== undefined && !validSpawnArea(value.spawnArea)) return false
+  return true
+}
 const finiteOrRange = (value: unknown): value is NumberOrRange => isNumberOrRange(value)
 const validNumberRange = (value: unknown, min: number, max: number, integer = false) => {
   if (!finiteOrRange(value)) return false
@@ -485,10 +539,7 @@ export function sanitizeLegacyProjectFields(project: TimelineProject): TimelineP
     delete cleanMarker.actions
     return cleanMarker
   })
-  clean.blueprints = project.blueprints?.map(blueprint =>
-    blueprint.emitter?.enabled === false && blueprint.emitter.spawnBlueprintId
-      ? { ...blueprint, emitter: { ...blueprint.emitter, spawnBlueprintId: '' } }
-      : blueprint)
+  clean.blueprints = project.blueprints?.map(normalizeBlueprintEmitters)
   return clean
 }
 
@@ -502,7 +553,7 @@ export function normalizeProjectBackgrounds(project: TimelineProject): TimelineP
       blocks: createDefaultArenaBlocks(),
     }],
     blueprints: project.blueprints?.map(blueprint => ({
-      ...blueprint,
+      ...normalizeBlueprintEmitters(blueprint),
       visual: normalizeBlueprintVisual(blueprint.visual),
     })),
     markers: project.markers.map(marker => {
@@ -602,6 +653,13 @@ export function validateProject(value: unknown): asserts value is TimelineProjec
         (blueprint.emitter.spawnArea !== undefined && !validSpawnArea(blueprint.emitter.spawnArea)))) {
       throw new Error(`오브젝트 ${blueprint.name}의 Emitter 설정이 올바르지 않습니다.`)
     }
+    const emitterConfigs = blueprint.emitters as EmitterConfig[] | undefined
+    if (emitterConfigs !== undefined && (!Array.isArray(emitterConfigs) ||
+        emitterConfigs.some((emitter, index) =>
+          !validEmitterConfig(emitter, true) ||
+          emitterConfigs.some((other, otherIndex) => otherIndex !== index && other.id === emitter.id)))) {
+      throw new Error(`오브젝트 ${blueprint.name}의 다중 Emitter 설정이 올바르지 않습니다.`)
+    }
     if (blueprint.bounceDelayTicks !== undefined &&
         !validNumberRange(blueprint.bounceDelayTicks, 0, 300000, true)) {
       throw new Error(`오브젝트 ${blueprint.name}의 튕김 지연 설정이 올바르지 않습니다.`)
@@ -644,9 +702,10 @@ export function validateProject(value: unknown): asserts value is TimelineProjec
     blueprintIds.add(blueprint.id)
   }
   for (const blueprint of (value.blueprints ?? []) as EntityBlueprint[]) {
-    if (blueprint.emitter?.enabled !== false && blueprint.emitter?.spawnBlueprintId &&
-        !blueprintIds.has(blueprint.emitter.spawnBlueprintId)) {
-      throw new Error(`오브젝트 ${blueprint.name}의 발사 대상 오브젝트를 찾을 수 없습니다.`)
+    for (const emitter of getBlueprintEmitters(blueprint)) {
+      if (emitter.enabled !== false && emitter.spawnBlueprintId && !blueprintIds.has(emitter.spawnBlueprintId)) {
+        throw new Error(`오브젝트 ${blueprint.name}의 발사 대상 오브젝트를 찾을 수 없습니다.`)
+      }
     }
     if (blueprint.attachments?.some(attachment => !blueprintIds.has(attachment.blueprintId))) {
       throw new Error(`오브젝트 ${blueprint.name}의 부착 오브젝트를 찾을 수 없습니다.`)
@@ -818,6 +877,29 @@ export function validateProject(value: unknown): asserts value is TimelineProjec
           !['destroy', 'freeze', 'resume', 'split', 'aim_player', 'accelerate'].includes(String(control.action)) ||
           (control.value !== undefined && !finite(control.value)))) {
         throw new Error(`"${marker.name}"의 control 이벤트 설정이 올바르지 않습니다.`)
+      }
+      if (event.type === 'set_emitter') {
+        const command = event.params as unknown as SetEmitterEventParams
+        const target = typeof command.targetBlueprintId === 'string'
+          ? (value.blueprints as EntityBlueprint[] | undefined)?.find(item => item.id === command.targetBlueprintId)
+          : undefined
+        const configs = target ? getBlueprintEmitters(target) : []
+        if (!target || typeof command.emitterId !== 'string' || !command.emitterId.trim() ||
+            (command.emitterId !== 'all' && !configs.some(emitter => emitter.id === command.emitterId)) ||
+            (command.targetInstanceId !== undefined && typeof command.targetInstanceId !== 'string') ||
+            (command.targetTag !== undefined && typeof command.targetTag !== 'string') ||
+            (command.applyScope !== undefined && !['both', 'existing_only', 'future_only'].includes(command.applyScope)) ||
+            (command.enabled !== undefined && typeof command.enabled !== 'boolean') ||
+            (command.intervalTicks !== undefined && !validNumberRange(command.intervalTicks, 1, 30000, true)) ||
+            (command.count !== undefined && !validNumberRange(command.count, 1, 1000, true)) ||
+            (command.speed !== undefined && !validNumberRange(command.speed, 0, 100)) ||
+            (command.angleOffset !== undefined && !validNumberRange(command.angleOffset, -10000, 10000)) ||
+            (command.spreadDeg !== undefined && !validNumberRange(command.spreadDeg, 0, 360)) ||
+            (command.spawnBlueprintId !== undefined &&
+              (typeof command.spawnBlueprintId !== 'string' ||
+                command.spawnBlueprintId !== '' && !blueprintIds.has(command.spawnBlueprintId)))) {
+          throw new Error(`"${marker.name}"의 set_emitter 설정이 올바르지 않습니다.`)
+        }
       }
       const bounds: Record<string, [number, number]> = {
         x: [-10000, 10000], y: [-10000, 10000], speed: [0, 100], angle: [-10000, 10000],

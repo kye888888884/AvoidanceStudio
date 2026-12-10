@@ -21,12 +21,12 @@ const bulletSpriteSchema = {
 const eventTypeSchema = {
   type: 'string',
   enum: [
-    'spawn_emitter', 'modify_emitter', 'destroy_emitter', 'bullet_control', 'bg_change', 'camera_change',
+    'spawn_emitter', 'modify_emitter', 'destroy_emitter', 'set_emitter', 'bullet_control', 'bg_change', 'camera_change',
     'vfx_change', 'bg_effect', 'screen_effect', 'platform', 'flash', 'spawn', 'control', 'reset_scene',
   ],
 }
 const upsertEventTypes = new Set<EventType>([
-  'spawn_emitter', 'modify_emitter', 'destroy_emitter', 'bullet_control', 'bg_change', 'camera_change',
+  'spawn_emitter', 'modify_emitter', 'destroy_emitter', 'set_emitter', 'bullet_control', 'bg_change', 'camera_change',
   'vfx_change', 'bg_effect', 'screen_effect', 'platform', 'flash', 'spawn', 'control', 'reset_scene',
 ])
 
@@ -112,6 +112,14 @@ export function normalizeUpsertMarkerArgs(
       throw upsertFieldError(`events[${index}].params.emitterDefId`, params.emitterDefId,
         '먼저 upsert_emitter_def로 생성기를 정의한 뒤 해당 ID를 지정해야 합니다.')
     }
+    if (type === 'set_emitter' &&
+        (typeof params.targetBlueprintId !== 'string' || !params.targetBlueprintId.trim() ||
+          typeof params.emitterId !== 'string' || !params.emitterId.trim() ||
+          params.applyScope !== undefined && !['both', 'existing_only', 'future_only'].includes(String(params.applyScope)) ||
+          params.enabled !== undefined && typeof params.enabled !== 'boolean')) {
+      throw upsertFieldError(`events[${index}].params`, params,
+        'set_emitter에는 targetBlueprintId와 emitterId가 필요하며 적용 범위/활성 값이 올바라야 합니다.')
+    }
     return { ...event, offsetSec, type: type as EventType, params } as TimelineEvent
   })
 
@@ -163,6 +171,7 @@ const behaviorModuleSchema = objectSchema({
   startAngleDeg: numberSchema,
   anchorX: numberSchema,
   anchorY: numberSchema,
+  count: numberSchema,
   amplitude: numberSchema,
   frequency: numberSchema,
   maxBounces: numberSchema,
@@ -175,7 +184,6 @@ const behaviorModuleSchema = objectSchema({
   trigger: { type: 'string', enum: ['tick', 'beat', 'manual'] },
   atTick: numberSchema,
   spawnBlueprintId: stringSchema,
-  count: numberSchema,
   spreadDeg: numberSchema,
   steps: {
     type: 'array',
@@ -233,6 +241,27 @@ const entityBlueprintSchema = objectSchema({
       randomMode: { type: 'string', enum: ['per_burst', 'per_bullet'] },
     }, ['enabled', 'shape', 'minX', 'maxX', 'minY', 'maxY', 'radius', 'randomMode']),
   }, ['pattern', 'intervalTicks', 'count', 'speed']),
+  emitters: {
+    type: 'array',
+    items: objectSchema({
+      id: stringSchema, name: stringSchema, enabled: { type: 'boolean' },
+      spawnBlueprintId: stringSchema,
+      pattern: { type: 'string', enum: ['ring', 'polygon', 'spiral', 'aimed', 'stream'] },
+      intervalTicks: numberOrRangeSchema, count: numberSchema, speed: numberOrRangeSchema,
+      angle: numberOrRangeSchema, spreadDeg: numberSchema, spinSpeed: numberSchema, bulletTag: stringSchema,
+      attachToParent: { type: 'boolean' }, emitOnceOnSpawn: { type: 'boolean' },
+      armLayout: objectSchema({
+        enabled: { type: 'boolean' }, armCount: numberSchema, bulletsPerArm: numberSchema,
+        spacing: numberSchema, startRadius: numberSchema,
+      }, ['enabled', 'armCount', 'bulletsPerArm', 'spacing', 'startRadius']),
+      spawnRelativeToPlayerPos: { type: 'boolean' }, angleRelativeToPlayer: { type: 'boolean' },
+      spawnArea: objectSchema({
+        enabled: { type: 'boolean' }, shape: { type: 'string', enum: ['rect', 'circle'] },
+        minX: numberSchema, maxX: numberSchema, minY: numberSchema, maxY: numberSchema,
+        radius: numberSchema, randomMode: { type: 'string', enum: ['per_burst', 'per_bullet'] },
+      }, ['enabled', 'shape', 'minX', 'maxX', 'minY', 'maxY', 'radius', 'randomMode']),
+    }, ['id', 'pattern', 'intervalTicks', 'count', 'speed']),
+  },
   modules: { type: 'array', items: behaviorModuleSchema },
   attachments: {
     type: 'array',
@@ -263,6 +292,11 @@ const eventParamsSchema = objectSchema({
   tag: stringSchema,
   parentId: stringSchema,
   targetTag: stringSchema,
+  targetBlueprintId: stringSchema,
+  targetInstanceId: stringSchema,
+  emitterId: stringSchema,
+  applyScope: { type: 'string', enum: ['both', 'existing_only', 'future_only'] },
+  enabled: { type: 'boolean' },
   spawn: objectSchema({
     blueprintId: stringSchema, instanceId: stringSchema, tag: stringSchema,
     x: numberOrRangeSchema, y: numberOrRangeSchema, parentId: stringSchema,
@@ -280,12 +314,13 @@ const eventParamsSchema = objectSchema({
     value: numberSchema,
   }, ['action']),
   emitterDefId: stringSchema,
-  angleOffset: numberSchema,
+  angleOffset: numberOrRangeSchema,
   emitterClass: stringSchema,
   targetId: stringSchema,
   pattern: { type: 'string', enum: ['ring', 'polygon', 'spiral', 'aimed', 'stream'] },
-  intervalTicks: numberSchema,
-  speed: numberSchema,
+  intervalTicks: numberOrRangeSchema,
+  count: numberOrRangeSchema,
+  speed: numberOrRangeSchema,
   angle: numberSchema,
   direction: numberSchema,
   hspeed: numberSchema,
@@ -298,7 +333,14 @@ const eventParamsSchema = objectSchema({
   emitterColor: stringSchema,
   durationTicks: numberSchema,
   spinSpeed: numberSchema,
-  spreadDeg: numberSchema,
+  spreadDeg: numberOrRangeSchema,
+  spawnBlueprintId: stringSchema,
+  override_intervalTicks: { type: 'boolean' },
+  override_count: { type: 'boolean' },
+  override_speed: { type: 'boolean' },
+  override_angleOffset: { type: 'boolean' },
+  override_spreadDeg: { type: 'boolean' },
+  override_spawnBlueprintId: { type: 'boolean' },
   paused: { type: 'boolean' },
   clearBullets: { type: 'boolean' },
   easing: { type: 'string', enum: ['linear', 'easeInOut'] },
@@ -369,7 +411,6 @@ const eventParamsSchema = objectSchema({
   meteorLanes: numberSchema,
   x: numberSchema,
   y: numberSchema,
-  count: numberSchema,
   points: numberSchema,
   step: numberSchema,
   interval: numberSchema,
@@ -457,7 +498,7 @@ export const avoidanceTools = [
   },
   {
     name: 'upsert_blueprint',
-    description: '오브젝트를 생성하거나 수정합니다. 수치 필드는 고정 숫자 또는 {min,max} 랜덤 범위를 지원하며 SeededRng로 결정론적으로 추출됩니다. spinSpeed는 자체 °/틱 회전, spinRandomSign은 생성 시 회전 방향을 무작위 선택합니다. bounceDelayTicks는 생성 뒤 블럭 튕김을 시작할 때까지 기다릴 정수 틱 수입니다(기본 0). emitter.attachToParent는 자식 탄막을 부모 좌표/회전에 고정하고, emitOnceOnSpawn은 생성 시 1회만 배치합니다. armLayout.enabled로 N개 날개 배열을 켜고 armCount, bulletsPerArm, spacing, startRadius로 배치를 설정합니다. 기존 keepAliveOffscreen, speedPulse, spawnArea, aimed, bounce, visual 및 emitter 설정도 그대로 지원합니다.',
+    description: '오브젝트를 생성하거나 수정합니다. 수치 필드는 고정 숫자 또는 {min,max} 랜덤 범위를 지원하며 SeededRng로 결정론적으로 추출됩니다. spinSpeed는 자체 °/틱 회전, spinRandomSign은 생성 시 회전 방향을 무작위 선택합니다. bounceDelayTicks는 생성 뒤 블럭 튕김을 시작할 때까지 기다릴 정수 틱 수입니다(기본 0). 기존 단일 emitter와 함께 emitters 배열의 각 항목에 고유 id, name, enabled를 지정해 다중 발사기를 설정할 수 있습니다. 각 발사기는 attachToParent, emitOnceOnSpawn, armLayout, spawnArea 옵션을 지원하며, 기존 keepAliveOffscreen, speedPulse, bounce 및 visual 설정도 유지됩니다.',
     parametersJsonSchema: objectSchema({ blueprint: entityBlueprintSchema }, ['blueprint']),
   },
   {
@@ -472,7 +513,7 @@ export const avoidanceTools = [
   },
   {
     name: 'upsert_markers',
-    description: '하나 이상의 마커를 원자적으로 생성/수정합니다. spawn 이벤트의 x/y, angleOffset, speed, lifeTicks는 숫자 또는 {min,max} 랜덤 범위를 사용할 수 있으며, 생성 순간 SeededRng로 결정론적으로 평가됩니다. control 이벤트는 targetBlueprintId로 등록 오브젝트 전체를 지정할 수 있고, targetTag를 함께 주면 그 오브젝트 안에서 태그/인스턴스 ID까지 일치하는 대상만 제어합니다. targetBlueprintId를 비우면 targetTag 기준이며 둘 다 비우면 대상이 없습니다. markerId를 생략하면 새 ID를 만들고 생략한 필드는 기존 값 또는 기본값을 사용합니다.',
+    description: '하나 이상의 마커를 원자적으로 생성/수정합니다. spawn 이벤트의 x/y, angleOffset, speed, lifeTicks는 숫자 또는 {min,max} 랜덤 범위를 사용할 수 있으며, 생성 순간 SeededRng로 결정론적으로 평가됩니다. set_emitter 이벤트는 targetBlueprintId와 emitterId(또는 all)로 발사기를 선택하고 applyScope로 현재/향후 인스턴스 적용 범위를 지정하며 enabled 및 선택적 발사 옵션을 변경합니다. control 이벤트는 targetBlueprintId로 등록 오브젝트 전체를 지정할 수 있고, targetTag를 함께 주면 태그/인스턴스 ID까지 일치하는 대상만 제어합니다. markerId를 생략하면 새 ID를 만들고 생략한 필드는 기존 값 또는 기본값을 사용합니다.',
     parametersJsonSchema: objectSchema({
       markers: {
         type: 'array',
@@ -533,7 +574,7 @@ export const directorSystemInstruction = `당신은 AvoidanceStudio의 오브젝
 - 기존 kind 값은 저장 데이터 호환용 선택 필드입니다. 크기 변화를 위해 visual의 scale/scaleSpeed 및 wiggleAmp/wiggleFreq/wiggleSquash 또는 Scale BehaviorModule을 사용하고, 내부 Actor + BehaviorModule 실행 코어와 50fps 틱을 유지하세요.
 - 패턴 설계·수정 전 analyze_music_window로 박자, 타격점, silences, sustains를 확인하세요. 여러 마커는 첫 마커부터 마지막 마커+4초까지 분석하고 upsert_markers로 원자적으로 적용하세요. offsetSec는 마커 시작 기준 초입니다.
 - 프로젝트의 확정 ProjectConcept를 엄격히 따르세요. colorPalette, allowedSprites, forbiddenRules를 준수하고 각 마커가 속한 scenes의 visualImage와 playerChoreography를 반영하세요. 컨셉을 생성·수정할 때 update_project_concept로 전체 컨셉을 저장합니다.
-- 새 타임라인에서는 오브젝트 spawn/control과 bg_effect(색/이미지, grid/starfield/pulse_rings, 스크롤·비트 펄스), screen_effect(카메라 트윈·흔들림, VFX 필터, 페이드 플래시)를 조합해 음악 구간마다 깊이 있는 연출을 만드세요. 필요한 경우 기존 bg_change, camera_change, vfx_change, flash도 호환 목적으로 유지할 수 있습니다. 기존 spawn_emitter, modify_emitter, destroy_emitter, bullet_control, platform 데이터도 계속 읽고 수정할 수 있습니다. control action은 destroy/freeze/resume/split/aim_player/accelerate입니다.
+- 새 타임라인에서는 오브젝트 spawn/control과 bg_effect(색/이미지, grid/starfield/pulse_rings, 스크롤·비트 펄스), screen_effect(카메라 트윈·흔들림, VFX 필터, 페이드 플래시)를 조합해 음악 구간마다 깊이 있는 연출을 만드세요. 필요한 경우 기존 bg_change, camera_change, vfx_change, flash도 호환 목적으로 유지할 수 있습니다. 기존 spawn_emitter, modify_emitter, destroy_emitter, set_emitter, bullet_control, platform 데이터도 계속 읽고 수정할 수 있습니다. set_emitter는 emitters[]의 개별 발사기 ON/OFF와 런타임 옵션 변경에 사용하고, control action은 destroy/freeze/resume/split/aim_player/accelerate입니다.
 - 새 마커 시간은 50fps 프레임 단위로 고유해야 합니다. 첫 마커도 0초 이후로 이동할 수 있으며, 그 이전 구간은 마커 이벤트 없이 진행됩니다. 마커 수정에는 기존 markerId를 지정하세요. 생략 필드는 기존 값 또는 안전 기본값을 유지합니다. 오류가 반환되면 해당 필드를 고쳐 재호출하세요.
 - 시뮬레이션 영역은 800×608, 바닥 y=544, 플레이어 히트박스는 11×21입니다. 1단 점프 높이는 약 85px, 더블점프는 약 155px이므로 모든 패턴에 검증 가능한 안전 경로를 남기세요. 정적·롱톤 구간은 여백과 Telegraph 예고, freeze/resume, VFX 또는 느린 극좌표 운동으로 표현하세요.
 - 기본 체리 스프라이트는 실제 흰색 2레이어를 합성하는 단일 ID cherry입니다. visual.fillColor와 visual.outlineColor에 rgba(r,g,b,a) 또는 #RRGGBB[AA]를 지정해 채우기/외곽선 색과 투명도를 각각 조절하세요. visual.followDirection=true이면 실제 이동 방향에 visual.imageAngleOffset(deg)을 더해 이미지를 회전합니다. false이면 이동 방향과 독립적으로 visual.imageAngle(deg)에서 시작해 매 틱 visual.imageAngleSpeed(deg/tick)만큼 자전합니다. 기존 데이터에서 필드가 없는 needle은 방향 추적, 다른 스프라이트는 고정 각도로 기본 처리됩니다. 예전처럼 visual.tint만 지정한 경우에도 채우기 색으로 호환 보정됩니다. 커스텀 sprite는 bullet/orb/needle/star/block/none을 사용할 수 있습니다. scale은 0.1~6 범위입니다. 카메라·배경 트윈과 VFX·flash는 음악에 맞추고, 기존 emitter 이벤트가 있는 프로젝트의 호환 동작은 깨뜨리지 마세요.

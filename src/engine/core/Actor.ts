@@ -1,5 +1,5 @@
-import type { ActorKind, BehaviorModule, EntityBlueprint } from '../../types/blueprint'
-import { legacyObjectFlags, normalizeBlueprintVisual } from '../../types/blueprint'
+import type { ActorKind, BehaviorModule, EmitterConfig, EntityBlueprint } from '../../types/blueprint'
+import { getBlueprintEmitters, legacyObjectFlags, normalizeBlueprintVisual } from '../../types/blueprint'
 import type { BulletSpriteType } from '../../types/timeline'
 import { createBehaviorModule } from './Modules'
 import type { BehaviorModuleInstance } from './Modules'
@@ -15,6 +15,19 @@ export interface ActorOptions {
   angleOffset?: number
   emitterId?: string
   spinSpeedDeg?: number
+}
+
+export interface ActorEmitterState {
+  id: string
+  enabled: boolean
+  timerTicks: number
+  emittedOnce: boolean
+  intervalTicksOverride?: number
+  countOverride?: number
+  speedOverride?: number
+  angleOffsetOverride?: number
+  spreadDegOverride?: number
+  spawnBlueprintIdOverride?: string
 }
 
 let actorSequence = 0
@@ -75,7 +88,9 @@ export class Actor {
   localRadius = 0
   localAngleDeg = 0
   emittedOnceOnSpawn = false
-  emitter?: NonNullable<EntityBlueprint['emitter']>
+  emitter?: EmitterConfig
+  emitterConfigs: EmitterConfig[]
+  emitterStates: ActorEmitterState[]
   previousY: number
   dx = 0
   dy = 0
@@ -108,6 +123,7 @@ export class Actor {
       ageTicks: this.ageTicks, maxTicks: this.maxTicks, frozen: this.frozen, alive: this.alive,
       visible: this.visible, legacyMirror: this.legacyMirror, ownerEmitterId: this.ownerEmitterId,
       localAngle: this.localAngle, emitter: this.emitter ? { ...this.emitter } : undefined,
+      emitterStates: this.emitterStates.map(state => ({ ...state })),
       spinSpeedDeg: this.spinSpeedDeg, spinAngleDeg: this.spinAngleDeg,
       parentId: this.parentId, localRadius: this.localRadius, localAngleDeg: this.localAngleDeg,
       emittedOnceOnSpawn: this.emittedOnceOnSpawn,
@@ -125,7 +141,7 @@ export class Actor {
     this.id = blueprint.id
     this.instanceId = options.instanceId ?? `${blueprint.id}:${++actorSequence}`
     this.tag = options.tag ?? this.instanceId
-    this.kind = blueprint.kind ?? (flags.isPlatform ? 'platform' : blueprint.emitter ? 'emitter' : 'bullet')
+    this.kind = blueprint.kind ?? (flags.isPlatform ? 'platform' : blueprint.emitter || blueprint.emitters?.length ? 'emitter' : 'bullet')
     this.isPlatform = flags.isPlatform
     this.keepAliveOffscreen = blueprint.keepAliveOffscreen === true
     this.x = x
@@ -168,7 +184,14 @@ export class Actor {
     this.legacyMirror = options.legacyMirror ?? false
     this.ownerEmitterId = options.emitterId
     this.modules = blueprint.modules.map(module => createBehaviorModule(module))
-    this.emitter = blueprint.emitter ? { ...blueprint.emitter } : undefined
+    this.emitterConfigs = getBlueprintEmitters(blueprint).map(config => ({ ...config }))
+    this.emitterStates = this.emitterConfigs.map(config => ({
+      id: config.id,
+      enabled: config.enabled !== false,
+      timerTicks: 0,
+      emittedOnce: false,
+    }))
+    this.emitter = this.emitterConfigs[0]
     this.previousY = y
     this.previousX = x
     this.blinkPeriodTicks = blueprint.blinkPeriodTicks ?? 0
@@ -334,12 +357,23 @@ export class Actor {
   }
 
   protected afterModules(world: ActorWorld) {
-    const emitter = this.emitter
-    if (!emitter || emitter.enabled === false || !emitter.spawnBlueprintId) return
-    if (emitter.emitOnceOnSpawn) return
-    const intervalTicks = typeof emitter.intervalTicks === 'number' && emitter.intervalTicks > 0
-      ? Math.max(1, Math.floor(emitter.intervalTicks)) : 10
-    if (this.ageTicks % intervalTicks === 0) world.emitFrom(this)
+    for (let index = 0; index < this.emitterStates.length; index++) {
+      const state = this.emitterStates[index]
+      const config = this.emitterConfigs[index]
+      if (!state.enabled || !config) continue
+      if (config.emitOnceOnSpawn) {
+        if (!state.emittedOnce) {
+          state.emittedOnce = true
+          world.emitFrom(this, state.id)
+        }
+        continue
+      }
+      const intervalTicks = state.intervalTicksOverride ??
+        (typeof config.intervalTicks === 'number' && config.intervalTicks > 0
+          ? Math.max(1, Math.floor(config.intervalTicks)) : 10)
+      if (state.timerTicks % intervalTicks === 0) world.emitFrom(this, state.id)
+      state.timerTicks++
+    }
   }
 
   syncToAttachedParent(parent: Actor) {
@@ -374,7 +408,7 @@ export class AnchorActor extends Actor {}
 export class EmitterActor extends Actor {
   constructor(blueprint: EntityBlueprint, x: number, y: number, options: ActorOptions = {}) {
     super(blueprint, x, y, options)
-    if (this.emitter?.enabled !== false && !this.emitter?.spawnBlueprintId) {
+    if (this.emitterConfigs.some(emitter => emitter.enabled !== false && !emitter.spawnBlueprintId)) {
       throw new Error(`Emitter 오브젝트 "${blueprint.id}"에 발사 대상이 없습니다.`)
     }
   }

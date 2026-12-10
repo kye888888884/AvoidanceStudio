@@ -1,4 +1,5 @@
 import type { TimelineProject } from '../types/timeline'
+import { getBlueprintEmitters } from '../types/blueprint'
 import { formatTime } from './time'
 
 export interface BlueprintReference {
@@ -29,6 +30,12 @@ export function getBlueprintReferences(project: TimelineProject, blueprintId: st
           label: `마커 ${markerIndex + 1} (${formatTime(marker.timeSec, 2)})`,
           detail: '오브젝트 제어 대상',
         })
+      } else if (event.type === 'set_emitter' && event.params.targetBlueprintId === blueprintId) {
+        references.push({
+          type: 'marker',
+          label: `마커 ${markerIndex + 1} (${formatTime(marker.timeSec, 2)})`,
+          detail: '발사기 제어 대상',
+        })
       } else if (generatedEmitterId && event.type === 'spawn_emitter' &&
           event.params.emitterDefId === generatedEmitterId) {
         references.push({
@@ -42,7 +49,7 @@ export function getBlueprintReferences(project: TimelineProject, blueprintId: st
 
   for (const owner of project.blueprints ?? []) {
     if (owner.id === blueprintId) continue
-    if (owner.emitter?.enabled !== false && owner.emitter?.spawnBlueprintId === blueprintId) {
+    if (getBlueprintEmitters(owner).some(emitter => emitter.enabled !== false && emitter.spawnBlueprintId === blueprintId)) {
       references.push({ type: 'object', label: `오브젝트 [${owner.name}]`, detail: '발사 대상' })
     }
     for (const module of owner.modules) {

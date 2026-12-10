@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import type { InputHTMLAttributes } from 'react'
-import { normalizeBlueprintVisual, objectCategory } from '../types/blueprint'
-import type { BehaviorModule, EntityBlueprint } from '../types/blueprint'
+import { getBlueprintEmitters, normalizeBlueprintVisual, objectCategory } from '../types/blueprint'
+import type { BehaviorModule, EmitterConfig, EntityBlueprint } from '../types/blueprint'
 import type { TimelineEvent, TimelineMarker } from '../types/timeline'
 import type { TimelineProject } from '../types/timeline'
 import { getBlueprintReferences } from '../utils/blueprintReferences'
@@ -11,7 +11,7 @@ import type { NumberOrRange } from '../types/randomRange'
 import { getPreviewNumber } from '../types/randomRange'
 import { RgbaColorControl } from './RgbaColorControl'
 import { SpritePicker } from './SpritePicker'
-import { CommitNumberInput, RandomizableNumberInput } from './components/CommitInputs'
+import { CommitNumberInput, CommitTextInput, RandomizableNumberInput } from './components/CommitInputs'
 import './BlueprintLibraryPanel.css'
 
 interface BlueprintLibraryPanelProps {
@@ -221,6 +221,8 @@ export const ObjectLibraryPanel = memo(function ObjectLibraryPanel({
   const [deleteCandidate, setDeleteCandidate] = useState<EntityBlueprint | null>(null)
   const [deleteReferences, setDeleteReferences] = useState<BlueprintReference[]>([])
   const [categoryFilter, setCategoryFilter] = useState<'all' | 'bullet' | 'block'>('all')
+  const [activeEmitterId, setActiveEmitterId] = useState('')
+  const [expandedEmitterId, setExpandedEmitterId] = useState('')
   const [sortBy, setSortBy] = useState<BlueprintSort>(() => {
     try {
       return localStorage.getItem(BLUEPRINT_SORT_KEY) === 'name' ? 'name' : 'latest'
@@ -228,7 +230,10 @@ export const ObjectLibraryPanel = memo(function ObjectLibraryPanel({
       return 'latest'
     }
   })
-  const selected = blueprints.find(blueprint => blueprint.id === selectedId) ?? blueprints[0]
+  const selectedBase = blueprints.find(blueprint => blueprint.id === selectedId) ?? blueprints[0]
+  const selectedEmitters = selectedBase ? getBlueprintEmitters(selectedBase) : []
+  const activeEmitter = selectedEmitters.find(emitter => emitter.id === activeEmitterId) ?? selectedEmitters[0]
+  const selected = selectedBase && activeEmitter ? { ...selectedBase, emitter: activeEmitter } : selectedBase
   const selectedVisual = normalizeBlueprintVisual(selected?.visual)
   const filtered = useMemo(() => blueprints
     .filter(blueprint => categoryFilter === 'all' || objectCategory(blueprint) === categoryFilter)
@@ -253,8 +258,39 @@ export const ObjectLibraryPanel = memo(function ObjectLibraryPanel({
   useEffect(() => {
     setNameDraft(selected?.name ?? '')
   }, [selected?.id, selected?.name])
+  useEffect(() => {
+    const firstId = selectedBase ? getBlueprintEmitters(selectedBase)[0]?.id ?? '' : ''
+    setActiveEmitterId(firstId)
+    setExpandedEmitterId(firstId)
+  }, [selectedBase?.id])
   const update = (patch: Partial<EntityBlueprint>) => {
-    if (selected) onUpdate({ ...selected, ...patch })
+    if (!selected || !selectedBase) return
+    if (patch.emitter) {
+      const emitters = selectedEmitters.map(emitter =>
+        emitter.id === activeEmitter?.id ? { ...patch.emitter!, id: emitter.id } : emitter)
+      onUpdate({ ...selectedBase, ...patch, emitter: emitters[0], emitters })
+    } else {
+      onUpdate({ ...selectedBase, ...patch })
+    }
+  }
+  const addEmitter = (source?: EmitterConfig) => {
+    if (!selectedBase) return
+    const emitters = selectedEmitters.length ? selectedEmitters : []
+    const id = uuid()
+    const next: EmitterConfig = source
+      ? { ...source, id, name: `${source.name ?? '발사기'} 복사` }
+      : { id, name: `발사기 ${emitters.length + 1}`, enabled: true, spawnBlueprintId: '', pattern: 'ring', intervalTicks: 20, count: 8, speed: 2 }
+    const updated = [...emitters, next]
+    onUpdate({ ...selectedBase, emitter: updated[0], emitters: updated })
+    setActiveEmitterId(id)
+    setExpandedEmitterId(id)
+  }
+  const removeEmitter = (id: string) => {
+    if (!selectedBase) return
+    const emitters = selectedEmitters.filter(emitter => emitter.id !== id)
+    onUpdate({ ...selectedBase, emitter: emitters[0], emitters })
+    setActiveEmitterId(emitters[0]?.id ?? '')
+    setExpandedEmitterId(emitters[0]?.id ?? '')
   }
   const commitName = () => {
     if (!selected) return
@@ -386,8 +422,9 @@ export const ObjectLibraryPanel = memo(function ObjectLibraryPanel({
             <small>스폰 {countSpawns(blueprint.id, markers)}회</small>
           </span>
           <span className="blueprint-card-summary">
-            {categoryLabel(blueprint)} · 발사: {blueprint.emitter?.enabled !== false && blueprint.emitter?.spawnBlueprintId
-              ? blueprints.find(item => item.id === blueprint.emitter?.spawnBlueprintId)?.name ?? '대상 없음'
+            {categoryLabel(blueprint)} · 발사: {getBlueprintEmitters(blueprint).some(item => item.enabled !== false)
+              ? getBlueprintEmitters(blueprint).filter(item => item.enabled !== false)
+                .map(item => blueprints.find(target => target.id === item.spawnBlueprintId)?.name ?? '대상 없음').join(', ')
               : '없음'}
             {' · '}{blueprint.modules.map(module => module.type).join(' + ') || '모듈 없음'}
           </span>
@@ -498,7 +535,30 @@ export const ObjectLibraryPanel = memo(function ObjectLibraryPanel({
       </fieldset>
 
       <fieldset>
-        <legend>② 발사 설정 · emitter</legend>
+        <legend>② 발사 설정 · 다중 발사기</legend>
+        <button type="button" onClick={() => addEmitter()}>+ 발사기 추가</button>
+        <div className="emitter-card-list">
+          {selectedEmitters.map((emitter, index) => <div className="emitter-card" key={emitter.id}>
+            <label className="blueprint-checkbox"><input type="checkbox" checked={emitter.enabled !== false}
+              onChange={event => {
+                const emitters = selectedEmitters.map(item => item.id === emitter.id ? { ...item, enabled: event.target.checked } : item)
+                if (selectedBase) onUpdate({ ...selectedBase, emitter: emitters[0], emitters })
+              }} /> ON</label>
+            <CommitTextInput value={emitter.name ?? `발사기 ${index + 1}`} onCommit={value => {
+              const emitters = selectedEmitters.map(item => item.id === emitter.id ? { ...item, name: value } : item)
+              if (selectedBase) onUpdate({ ...selectedBase, emitter: emitters[0], emitters })
+            }} aria-label="발사기 이름" />
+            <button type="button" onClick={() => {
+              setActiveEmitterId(emitter.id)
+              setExpandedEmitterId(expandedEmitterId === emitter.id ? '' : emitter.id)
+            }} aria-expanded={expandedEmitterId === emitter.id}>
+              {expandedEmitterId === emitter.id ? '접기' : '펼치기'}
+            </button>
+            <button type="button" onClick={() => addEmitter(emitter)}>복제</button>
+            <button type="button" onClick={() => removeEmitter(emitter.id)}>삭제</button>
+          </div>)}
+        </div>
+        {activeEmitter && expandedEmitterId === activeEmitter.id && <>
         <label>발사할 오브젝트
           <select value={selected.emitter?.enabled === false ? '' : selected.emitter?.spawnBlueprintId ?? ''}
             onChange={event => {
@@ -669,6 +729,7 @@ export const ObjectLibraryPanel = memo(function ObjectLibraryPanel({
                 onCommit={value => update({ emitter: { ...selected.emitter!, [key]: Number(value) } })} />
             </label>)}
         </div>
+        </>}
         </>}
       </fieldset>
 

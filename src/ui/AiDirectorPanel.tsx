@@ -7,6 +7,7 @@ import { avoidanceTools, directorSystemInstruction } from '../ai/avoidanceTools'
 import type { MusicAnalysis } from '../audio/MusicAnalyzer'
 import type { BackgroundAsset } from '../engine/BackgroundManager'
 import type { TimelineMarker, TimelineProject } from '../types/timeline'
+import { getBlueprintEmitters } from '../types/blueprint'
 import { formatTime as formatMarkerTime } from '../utils/time'
 import './AiDirectorPanel.css'
 
@@ -370,7 +371,9 @@ export function AiDirectorPanel({
       }))
       const usedTags = new Set<string>()
       for (const blueprint of project.blueprints ?? []) {
-        if (blueprint.emitter?.bulletTag?.trim()) usedTags.add(blueprint.emitter.bulletTag.trim())
+        for (const emitter of getBlueprintEmitters(blueprint)) {
+          if (emitter.bulletTag?.trim()) usedTags.add(emitter.bulletTag.trim())
+        }
       }
       for (const marker of project.markers) {
         for (const event of marker.events) {

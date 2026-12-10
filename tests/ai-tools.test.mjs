@@ -103,6 +103,8 @@ test('director exposes blueprint composition tools and normalizes modern actor e
   assert.ok(blueprintProperties.emitter.properties.attachToParent)
   assert.ok(blueprintProperties.emitter.properties.emitOnceOnSpawn)
   assert.ok(blueprintProperties.emitter.properties.armLayout.properties.startRadius)
+  assert.ok(blueprintProperties.emitters.items.properties.id)
+  assert.ok(blueprintProperties.emitters.items.properties.enabled)
   const visualSchema = blueprintSchema.properties.blueprint.properties.visual.properties
   assert.ok(visualSchema.sprite.enum.includes('cherry'))
   for (const sprite of ['cherry_glow_cyan', 'cherry_red', 'cherry_outline_white']) {
@@ -132,6 +134,10 @@ test('AI marker tools accept bg_effect and screen_effect and describe the new ob
   const paramsSchema = eventSchema.properties.params.properties
   assert.ok(eventSchema.properties.type.enum.includes('bg_effect'))
   assert.ok(eventSchema.properties.type.enum.includes('screen_effect'))
+  assert.ok(eventSchema.properties.type.enum.includes('set_emitter'))
+  for (const field of ['targetBlueprintId', 'targetInstanceId', 'emitterId', 'applyScope', 'intervalTicks', 'count', 'speed', 'angleOffset', 'spreadDeg', 'spawnBlueprintId', 'override_intervalTicks', 'override_count', 'override_speed', 'override_angleOffset', 'override_spreadDeg', 'override_spawnBlueprintId']) {
+    assert.ok(paramsSchema[field], `missing set_emitter parameter schema: ${field}`)
+  }
   for (const field of ['imageId', 'procedural', 'beatPulse', 'bgZoom', 'bgAngle', 'shakeIntensity', 'vfx', 'flashColor']) {
     assert.ok(paramsSchema[field], `missing AI event parameter schema: ${field}`)
   }

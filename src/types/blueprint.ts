@@ -93,6 +93,54 @@ export type BehaviorModule = (
   savedByType?: Partial<Record<BehaviorModuleType, Record<string, unknown>>>
 }
 
+export interface EmitterConfig {
+  id: string
+  name?: string
+  enabled?: boolean
+  spawnBlueprintId?: string
+  pattern: 'ring' | 'polygon' | 'spiral' | 'aimed' | 'stream'
+  intervalTicks: NumberOrRange
+  count: number
+  speed: NumberOrRange
+  angle?: NumberOrRange
+  spawnRelativeToPlayerPos?: boolean
+  angleRelativeToPlayer?: boolean
+  spreadDeg?: number
+  spinSpeed?: number
+  attachToParent?: boolean
+  emitOnceOnSpawn?: boolean
+  armLayout?: {
+    enabled: boolean
+    armCount: number
+    bulletsPerArm: number
+    spacing: number
+    startRadius: number
+  }
+  bulletTag?: string
+  spawnArea?: {
+    enabled: boolean
+    shape: 'rect' | 'circle'
+    minX: number
+    maxX: number
+    minY: number
+    maxY: number
+    radius: number
+    randomMode: 'per_burst' | 'per_bullet'
+  }
+}
+
+export type LegacyEmitterConfig = Omit<EmitterConfig, 'id'> & { id?: string }
+
+export interface RuntimeEmitterOverride {
+  enabled?: boolean
+  intervalTicks?: NumberOrRange
+  count?: NumberOrRange
+  speed?: NumberOrRange
+  angleOffset?: NumberOrRange
+  spreadDeg?: NumberOrRange
+  spawnBlueprintId?: string
+}
+
 export interface EntityBlueprint {
   id: string
   name: string
@@ -125,39 +173,8 @@ export interface EntityBlueprint {
     height?: number
     visible?: boolean
   }
-  emitter?: {
-    enabled?: boolean
-    spawnBlueprintId?: string
-    pattern: 'ring' | 'polygon' | 'spiral' | 'aimed' | 'stream'
-    intervalTicks: NumberOrRange
-    count: number
-    speed: NumberOrRange
-    angle?: NumberOrRange
-    spawnRelativeToPlayerPos?: boolean
-    angleRelativeToPlayer?: boolean
-    spreadDeg?: number
-    spinSpeed?: number
-    attachToParent?: boolean
-    emitOnceOnSpawn?: boolean
-    armLayout?: {
-      enabled: boolean
-      armCount: number
-      bulletsPerArm: number
-      spacing: number
-      startRadius: number
-    }
-    bulletTag?: string
-    spawnArea?: {
-      enabled: boolean
-      shape: 'rect' | 'circle'
-      minX: number
-      maxX: number
-      minY: number
-      maxY: number
-      radius: number
-      randomMode: 'per_burst' | 'per_bullet'
-    }
-  }
+  emitter?: LegacyEmitterConfig
+  emitters?: EmitterConfig[]
 
   modules: BehaviorModule[]
   attachments?: Array<{
@@ -176,12 +193,31 @@ export interface EntityBlueprint {
     maxBounces: NumberOrRange
     onExhaust?: 'pass_through' | 'destroy'
   }
+
   speedPulse?: {
     enabled: boolean
     intervalTicks: number
     mode: 'set' | 'add'
     speed: NumberOrRange
   }
+}
+
+export function getBlueprintEmitters(
+  blueprint: Pick<EntityBlueprint, 'emitter' | 'emitters'>,
+): EmitterConfig[] {
+  if (blueprint.emitters !== undefined) return blueprint.emitters
+  if (!blueprint.emitter) return []
+  return [{
+    ...blueprint.emitter,
+    id: blueprint.emitter.id ?? 'emitter_1',
+    name: blueprint.emitter.name ?? '발사기 1',
+    enabled: blueprint.emitter.enabled ?? true,
+  }]
+}
+
+export function normalizeBlueprintEmitters(blueprint: EntityBlueprint): EntityBlueprint {
+  const { emitter: _legacyEmitter, ...rest } = blueprint
+  return { ...rest, emitters: getBlueprintEmitters(blueprint) }
 }
 
 export function normalizeBlueprintVisual(visual: EntityBlueprint['visual'] = {}): NonNullable<EntityBlueprint['visual']> {

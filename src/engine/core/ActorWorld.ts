@@ -1,4 +1,5 @@
-import type { ActorControlEvent, ActorKind, ActorSpawnEvent, BehaviorModule, EntityBlueprint, SplitModule } from '../../types/blueprint'
+import type { ActorControlEvent, ActorKind, ActorSpawnEvent, BehaviorModule, EntityBlueprint, RuntimeEmitterOverride, SplitModule } from '../../types/blueprint'
+import { getBlueprintEmitters } from '../../types/blueprint'
 import type { TimelineEventParams } from '../../types/timeline'
 import type { PlatformSurface } from '../PlatformManager'
 import type { Player } from '../Player'
@@ -9,6 +10,7 @@ import { SeededRng } from '../SeededRng'
 import { resolveNumberOrRange } from '../../types/randomRange'
 import { getBlockSpatialGrid } from '../BlockSpatialGrid'
 import type { BlockSegment } from '../../types/timeline'
+import type { SetEmitterEventParams } from '../../types/timeline'
 
 interface ActorWorldSnapshot {
   sequence: number
@@ -21,6 +23,7 @@ interface ActorWorldSnapshot {
     modules: Array<Record<string, unknown>>
   }>
 }
+export const emitterOverrideKey = (blueprintId: string, emitterId: string) => `${blueprintId}::${emitterId}`
 
 export interface ActorWorldOptions {
   width?: number
@@ -64,6 +67,7 @@ export class ActorWorld {
   private activeBlockSegment: BlockSegment | null = null
   private sequence = 0
   private readonly stepActors: Actor[] = []
+  private runtimeEmitterOverrides: ReadonlyMap<string, RuntimeEmitterOverride> = new Map()
   private readonly spriteMaterials = new WeakMap<Actor, {
     sprite: string
     tint: string
@@ -80,6 +84,10 @@ export class ActorWorld {
   setBlueprints(blueprints: EntityBlueprint[] = []) {
     this.blueprints.clear()
     for (const blueprint of blueprints) this.registerBlueprint(blueprint)
+  }
+
+  setRuntimeEmitterOverrides(overrides: ReadonlyMap<string, RuntimeEmitterOverride>) {
+    this.runtimeEmitterOverrides = overrides
   }
 
   setSeed(seed: number) {
@@ -270,8 +278,15 @@ export class ActorWorld {
     if (depth > 16) throw new Error('EntityBlueprint attachment depth exceeds 16.')
     const blueprint = typeof blueprintOrId === 'string' ? this.blueprints.get(blueprintOrId) : blueprintOrId
     if (!blueprint) return null
-    if (blueprint.emitter?.enabled !== false && blueprint.emitter?.spawnBlueprintId &&
-        [...this.actors.values()].filter(actor => actor.alive && actor.emitter?.enabled !== false && actor.emitter?.spawnBlueprintId).length >= 64) return null
+    const sourceEmitters = getBlueprintEmitters(blueprint)
+    if (sourceEmitters.some(emitter => {
+      const override = this.runtimeEmitterOverrides.get(emitterOverrideKey(blueprint.id, emitter.id))
+      return (override?.enabled ?? emitter.enabled !== false) &&
+        Boolean(override?.spawnBlueprintId ?? emitter.spawnBlueprintId)
+    }) &&
+        [...this.actors.values()].filter(actor => actor.alive &&
+          actor.emitterStates.some((state, index) => state.enabled &&
+            Boolean(actor.emitterConfigs[index]?.spawnBlueprintId))).length >= 64) return null
     const instanceId = options.instanceId?.trim() || `${blueprint.id}:${++this.sequence}`
     if (this.actors.has(instanceId)) return null
     const resolve = (value: number | { min: number; max: number } | undefined, fallback: number) =>
@@ -282,9 +297,15 @@ export class ActorWorld {
     const spinSpeedDeg = baseSpin * (blueprint.spinRandomSign === true
       ? this.rng.next() < 0.5 ? -1 : 1
       : 1)
+    const resolvedEmitters = sourceEmitters.map(emitter => ({
+      ...emitter,
+      enabled: emitter.enabled !== false,
+      intervalTicks: Math.max(1, Math.floor(resolve(emitter.intervalTicks, 10))),
+    }))
     const visual = blueprint.visual
     const resolvedBlueprint: EntityBlueprint = {
       ...blueprint,
+      emitters: resolvedEmitters,
       ...(visual ? { visual: {
         ...visual,
         scale: resolve(visual.scale, 1),
@@ -319,6 +340,11 @@ export class ActorWorld {
       spinSpeedDeg,
     }
     const actor = new Actor(resolvedBlueprint, x, y, actorOptions)
+    for (let index = 0; index < actor.emitterStates.length; index++) {
+      const state = actor.emitterStates[index]
+      const runtimeOverride = this.runtimeEmitterOverrides.get(emitterOverrideKey(actor.id, state.id))
+      if (runtimeOverride) this.applyEmitterOverride(state, runtimeOverride)
+    }
     if (options.speed !== undefined) {
       actor.setLinearVelocity(resolve(options.speed, 0), spawnAngle ?? 0)
     }
@@ -365,9 +391,13 @@ export class ActorWorld {
         if (options.legacyMirror) child.visible = false
       }
     }
-    if (actor.emitter?.emitOnceOnSpawn && actor.emitter.enabled !== false && actor.emitter.spawnBlueprintId) {
-      actor.emittedOnceOnSpawn = true
-      this.emitFrom(actor)
+    for (let index = 0; index < actor.emitterStates.length; index++) {
+      const state = actor.emitterStates[index]
+      const config = actor.emitterConfigs[index]
+      if (state.enabled && config?.emitOnceOnSpawn && (state.spawnBlueprintIdOverride ?? config.spawnBlueprintId)) {
+        state.emittedOnce = true
+        this.emitFrom(actor, state.id)
+      }
     }
     return actor
   }
@@ -422,73 +452,131 @@ export class ActorWorld {
     this.beatCounter++
   }
 
-  emitFrom(emitter: Actor) {
-    const config = emitter.emitter
-    if (!config?.spawnBlueprintId) return
-    const armLayout = config.armLayout?.enabled ? config.armLayout : undefined
-    const armCount = armLayout ? Math.max(1, Math.floor(armLayout.armCount)) : 0
-    const bulletsPerArm = armLayout ? Math.max(1, Math.floor(armLayout.bulletsPerArm)) : 0
-    const count = armLayout ? armCount * bulletsPerArm : Math.max(1, Math.min(1000, Math.floor(config.count)))
-    const spawnArea = config.spawnArea?.enabled ? config.spawnArea : undefined
-    const player = this.getPlayerPosition()
-    const originX = config.spawnRelativeToPlayerPos ? player.x : emitter.x
-    const originY = config.spawnRelativeToPlayerPos ? player.y : emitter.y
-    const burstOffset = spawnArea?.randomMode === 'per_burst'
-      ? sampleSpawnAreaOffset(spawnArea, this.rng)
-      : { x: 0, y: 0 }
-    for (let index = 0; index < count; index++) {
-      const armIdx = armLayout ? Math.floor(index / bulletsPerArm) : 0
-      const stepIdx = armLayout ? index % bulletsPerArm : 0
-      const armAngle = armLayout ? (360 / armCount) * armIdx : 0
-      const localRadius = armLayout
-        ? Math.max(0, armLayout.startRadius) + Math.max(0, armLayout.spacing) * stepIdx
-        : 0
-      if (armLayout && armLayout.startRadius === 0 && stepIdx === 0 && armIdx > 0) continue
-      const offset = spawnArea
-        ? spawnArea.randomMode === 'per_burst' ? burstOffset : sampleSpawnAreaOffset(spawnArea, this.rng)
+  emitFrom(emitter: Actor, emitterId?: string) {
+    for (let emitterIndex = 0; emitterIndex < emitter.emitterConfigs.length; emitterIndex++) {
+      const config = emitter.emitterConfigs[emitterIndex]
+      const state = emitter.emitterStates[emitterIndex]
+      if (!config || !state?.enabled || (emitterId && state.id !== emitterId)) continue
+      const spawnBlueprintId = state.spawnBlueprintIdOverride ?? config.spawnBlueprintId
+      if (!spawnBlueprintId) continue
+      const armLayout = config.armLayout?.enabled ? config.armLayout : undefined
+      const armCount = armLayout ? Math.max(1, Math.floor(armLayout.armCount)) : 0
+      const bulletsPerArm = armLayout ? Math.max(1, Math.floor(armLayout.bulletsPerArm)) : 0
+      const count = armLayout ? armCount * bulletsPerArm
+        : Math.max(1, Math.min(1000, Math.floor(state.countOverride ?? config.count)))
+      const spreadDeg = state.spreadDegOverride ?? config.spreadDeg ?? 0
+      const angleOffset = state.angleOffsetOverride ?? config.angle
+      const speed = state.speedOverride ?? config.speed
+      const spawnArea = config.spawnArea?.enabled ? config.spawnArea : undefined
+      const player = this.getPlayerPosition()
+      const originX = config.spawnRelativeToPlayerPos ? player.x : emitter.x
+      const originY = config.spawnRelativeToPlayerPos ? player.y : emitter.y
+      const burstOffset = spawnArea?.randomMode === 'per_burst'
+        ? sampleSpawnAreaOffset(spawnArea, this.rng)
         : { x: 0, y: 0 }
-      const baseAngle = resolveNumberOrRange(config.angle, 0, this.rng) +
-        emitter.ageTicks * (config.spinSpeed ?? 0)
-      const angle = baseAngle + armAngle
-      const attachedRad = (angle + emitter.spinAngleDeg) * Math.PI / 180
-      const spawnX = originX + offset.x +
-        (armLayout ? Math.cos(attachedRad) * localRadius : 0)
-      const spawnY = originY + offset.y +
-        (armLayout ? Math.sin(attachedRad) * localRadius : 0)
-      const aimedAngle = config.angleRelativeToPlayer || config.pattern === 'aimed'
-        ? this.angleTowardPlayer(spawnX, spawnY, player, 10)
-        : 0
-      const distributed = armLayout ? 0 : count > 1 && (config.spreadDeg ?? 0) > 0
-        ? (index / (count - 1) - 0.5) * (config.spreadDeg ?? 0)
-        : config.pattern === 'ring' || config.pattern === 'polygon'
-        ? index * 360 / count
-        : config.pattern === 'spiral' ? index * (config.spreadDeg || 18) : 0
-      const bulletAngle = aimedAngle + distributed + angle
-      const bullet = this.spawnBlueprint(config.spawnBlueprintId, {
-        x: spawnX,
-        y: spawnY,
-        angleOffset: bulletAngle,
-        tag: config.bulletTag ?? emitter.tag,
-        emitterId: emitter.instanceId,
-        legacyMirror: emitter.legacyMirror,
-        visible: emitter.legacyMirror ? false : undefined,
-      })
-      if (!bullet) continue
-      if (config.attachToParent) {
-        bullet.parentId = emitter.instanceId
-        bullet.localRadius = localRadius
-        bullet.localAngleDeg = angle
-        bullet.parent = emitter
-        emitter.children.push(bullet)
-        bullet.hspeed = 0
-        bullet.vspeed = 0
-        bullet.speed = 0
-        bullet.x = emitter.x + Math.cos(attachedRad) * localRadius
-        bullet.y = emitter.y + Math.sin(attachedRad) * localRadius
-      } else {
-        bullet.setLinearVelocity(resolveNumberOrRange(config.speed, 0, this.rng), bulletAngle)
+      for (let index = 0; index < count; index++) {
+        const armIdx = armLayout ? Math.floor(index / bulletsPerArm) : 0
+        const stepIdx = armLayout ? index % bulletsPerArm : 0
+        const armAngle = armLayout ? (360 / armCount) * armIdx : 0
+        const localRadius = armLayout
+          ? Math.max(0, armLayout.startRadius) + Math.max(0, armLayout.spacing) * stepIdx
+          : 0
+        if (armLayout && armLayout.startRadius === 0 && stepIdx === 0 && armIdx > 0) continue
+        const offset = spawnArea
+          ? spawnArea.randomMode === 'per_burst' ? burstOffset : sampleSpawnAreaOffset(spawnArea, this.rng)
+          : { x: 0, y: 0 }
+        const baseAngle = resolveNumberOrRange(angleOffset, 0, this.rng) +
+          emitter.ageTicks * (config.spinSpeed ?? 0)
+        const angle = baseAngle + armAngle
+        const attachedRad = (angle + emitter.spinAngleDeg) * Math.PI / 180
+        const spawnX = originX + offset.x +
+          (armLayout ? Math.cos(attachedRad) * localRadius : 0)
+        const spawnY = originY + offset.y +
+          (armLayout ? Math.sin(attachedRad) * localRadius : 0)
+        const aimedAngle = config.angleRelativeToPlayer || config.pattern === 'aimed'
+          ? this.angleTowardPlayer(spawnX, spawnY, player, 10)
+          : 0
+        const distributed = armLayout ? 0 : count > 1 && spreadDeg > 0
+          ? (index / (count - 1) - 0.5) * spreadDeg
+          : config.pattern === 'ring' || config.pattern === 'polygon'
+          ? index * 360 / count
+          : config.pattern === 'spiral' ? index * (spreadDeg || 18) : 0
+        const bulletAngle = aimedAngle + distributed + angle
+        const bullet = this.spawnBlueprint(spawnBlueprintId, {
+          x: spawnX,
+          y: spawnY,
+          angleOffset: bulletAngle,
+          tag: config.bulletTag ?? emitter.tag,
+          emitterId: emitter.instanceId,
+          legacyMirror: emitter.legacyMirror,
+          visible: emitter.legacyMirror ? false : undefined,
+        })
+        if (!bullet) continue
+        if (config.attachToParent) {
+          bullet.parentId = emitter.instanceId
+          bullet.localRadius = localRadius
+          bullet.localAngleDeg = angle
+          bullet.parent = emitter
+          emitter.children.push(bullet)
+          bullet.hspeed = 0
+          bullet.vspeed = 0
+          bullet.speed = 0
+          bullet.x = emitter.x + Math.cos(attachedRad) * localRadius
+          bullet.y = emitter.y + Math.sin(attachedRad) * localRadius
+        } else {
+          bullet.setLinearVelocity(resolveNumberOrRange(speed, 0, this.rng), bulletAngle)
+        }
+        if (emitter.legacyMirror) bullet.visible = false
       }
-      if (emitter.legacyMirror) bullet.visible = false
+    }
+  }
+
+  applyEmitterControl(command: SetEmitterEventParams) {
+    let changed = 0
+    for (const actor of this.actors.values()) {
+      if (!actor.alive || actor.id !== command.targetBlueprintId ||
+          command.targetInstanceId && actor.instanceId !== command.targetInstanceId ||
+          command.targetTag && actor.tag !== command.targetTag) continue
+      for (let index = 0; index < actor.emitterStates.length; index++) {
+        const state = actor.emitterStates[index]
+        const config = actor.emitterConfigs[index]
+        if (!config || command.emitterId !== 'all' && state.id !== command.emitterId) continue
+        const wasEnabled = state.enabled
+        this.applyEmitterOverride(state, command)
+        if (!wasEnabled && state.enabled && config.emitOnceOnSpawn && !state.emittedOnce) {
+          state.emittedOnce = true
+          this.emitFrom(actor, state.id)
+        }
+        changed++
+      }
+    }
+    return changed
+  }
+
+  private applyEmitterOverride(
+    state: Actor['emitterStates'][number],
+    override: Partial<RuntimeEmitterOverride> & Pick<SetEmitterEventParams,
+      'override_intervalTicks' | 'override_count' | 'override_speed' |
+      'override_angleOffset' | 'override_spreadDeg' | 'override_spawnBlueprintId'>,
+  ) {
+    if (override.enabled !== undefined) state.enabled = override.enabled
+    if (override.override_intervalTicks !== false && override.intervalTicks !== undefined) {
+      state.intervalTicksOverride = Math.max(1, Math.floor(resolveNumberOrRange(override.intervalTicks, 10, this.rng)))
+    }
+    if (override.override_count !== false && override.count !== undefined) {
+      state.countOverride = Math.max(1, Math.min(1000, Math.floor(resolveNumberOrRange(override.count, 1, this.rng))))
+    }
+    if (override.override_speed !== false && override.speed !== undefined) {
+      state.speedOverride = Math.max(0, Math.min(100, resolveNumberOrRange(override.speed, 0, this.rng)))
+    }
+    if (override.override_angleOffset !== false && override.angleOffset !== undefined) {
+      state.angleOffsetOverride = resolveNumberOrRange(override.angleOffset, 0, this.rng)
+    }
+    if (override.override_spreadDeg !== false && override.spreadDeg !== undefined) {
+      state.spreadDegOverride = Math.max(0, Math.min(360, resolveNumberOrRange(override.spreadDeg, 0, this.rng)))
+    }
+    if (override.override_spawnBlueprintId !== false && override.spawnBlueprintId !== undefined) {
+      state.spawnBlueprintIdOverride = override.spawnBlueprintId
     }
   }
 
@@ -636,7 +724,7 @@ export class ActorWorld {
       ? params.targetId
       : typeof params.targetClass === 'string' && params.targetClass ? params.targetClass : '*'
     const emitters = [...this.actors.values()].filter(actor =>
-      actor.emitter && (target === '*' || actor.tag === target || actor.instanceId === target),
+      actor.emitterStates.length > 0 && (target === '*' || actor.tag === target || actor.instanceId === target),
     )
     for (const emitter of emitters) emitter.destroy()
     if (clearBullets) {
@@ -661,14 +749,15 @@ export class ActorWorld {
         : typeof params.targetId === 'string' ? params.targetId : '*'
       let changed = 0
       for (const actor of this.actors.values()) {
-        if (!actor.emitter ||
+        if (!actor.emitterStates.length ||
             (target !== '*' && actor.tag !== target && actor.instanceId !== target)) continue
-        if (params.intervalTicks !== undefined) actor.emitter.intervalTicks = params.intervalTicks > 0 ? Math.floor(params.intervalTicks) : 10
-        if (params.count !== undefined) actor.emitter.count = Math.max(1, Math.floor(params.count))
-        if (params.speed !== undefined) actor.emitter.speed = Math.max(0, params.speed)
-        if (params.angle !== undefined) actor.emitter.angle = params.angle
-        if (params.spreadDeg !== undefined) actor.emitter.spreadDeg = params.spreadDeg
-        if (params.spinSpeed !== undefined) actor.emitter.spinSpeed = params.spinSpeed
+        for (const state of actor.emitterStates) {
+          if (params.intervalTicks !== undefined) state.intervalTicksOverride = params.intervalTicks > 0 ? Math.floor(params.intervalTicks) : 10
+          if (params.count !== undefined) state.countOverride = Math.max(1, Math.floor(params.count))
+          if (params.speed !== undefined) state.speedOverride = Math.max(0, params.speed)
+          if (params.angle !== undefined) state.angleOffsetOverride = params.angle
+          if (params.spreadDeg !== undefined) state.spreadDegOverride = params.spreadDeg
+        }
         if (params.paused !== undefined) actor.frozen = params.paused
         changed++
       }

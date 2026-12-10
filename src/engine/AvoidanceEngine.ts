@@ -15,7 +15,9 @@ import { SpriteManager } from './SpriteManager'
 import { VfxRenderer } from './VfxRenderer'
 import { ActorWorld } from './core/ActorWorld'
 import { adaptLegacyControl, adaptLegacyEmitterSpawn, legacyEmitterBlueprints } from './core/BlueprintAdapter'
-import type { ActorControlEvent, EntityBlueprint } from '../types/blueprint'
+import type { ActorControlEvent, EntityBlueprint, RuntimeEmitterOverride } from '../types/blueprint'
+import { getBlueprintEmitters } from '../types/blueprint'
+import type { SetEmitterEventParams } from '../types/timeline'
 import { tilesetRegistry } from './TilesetRegistry'
 import type { BlockSegment } from '../types/timeline'
 
@@ -40,10 +42,19 @@ interface EngineSnapshot {
   bossX: number
   bossY: number
   legacyActorSequence: number
+  runtimeEmitterOverrides: Array<[string, RuntimeEmitterOverride]>
 }
 const number = (value: unknown, fallback: number, min = -10000, max = 10000) =>
   typeof value === 'number' && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback
 const EMPTY_KEYS = new Set<string>()
+const cloneEmitterOverride = (override: RuntimeEmitterOverride): RuntimeEmitterOverride => ({
+  ...override,
+  ...(typeof override.intervalTicks === 'object' ? { intervalTicks: { ...override.intervalTicks } } : {}),
+  ...(typeof override.count === 'object' ? { count: { ...override.count } } : {}),
+  ...(typeof override.speed === 'object' ? { speed: { ...override.speed } } : {}),
+  ...(typeof override.angleOffset === 'object' ? { angleOffset: { ...override.angleOffset } } : {}),
+  ...(typeof override.spreadDeg === 'object' ? { spreadDeg: { ...override.spreadDeg } } : {}),
+})
 
 export class AvoidanceEngine {
   private player = new Player()
@@ -71,6 +82,7 @@ export class AvoidanceEngine {
   private bossX = 400
   private bossY = 130
   private legacyActorSequence = 0
+  private readonly runtimeEmitterOverrides = new Map<string, RuntimeEmitterOverride>()
   private readonly snapshots = new Map<number, EngineSnapshot>()
   private readonly frameListeners = new Set<EngineFrameListener>()
   private readonly actorPlatformSurfaces: PlatformSurface[] = []
@@ -101,6 +113,7 @@ export class AvoidanceEngine {
 
   constructor(canvas: HTMLCanvasElement, project: TimelineProject, clock: () => number) {
     this.project = project
+    this.actorWorld.setRuntimeEmitterOverrides(this.runtimeEmitterOverrides)
     this.actorWorld.setSeed(project.seed ?? 0x6d2b79f5)
     this.clock = clock
     this.actorWorld.setBlueprints([
@@ -251,6 +264,7 @@ export class AvoidanceEngine {
       return
     }
     this.pool.clear()
+    this.runtimeEmitterOverrides.clear()
     this.actorWorld.reset()
     this.actorWorld.setBlueprints([
       ...legacyEmitterBlueprints(this.project.emitterDefs ?? []),
@@ -310,6 +324,8 @@ export class AvoidanceEngine {
       bossX: this.bossX,
       bossY: this.bossY,
       legacyActorSequence: this.legacyActorSequence,
+      runtimeEmitterOverrides: [...this.runtimeEmitterOverrides]
+        .map(([key, override]) => [key, cloneEmitterOverride(override)]),
     }
   }
 
@@ -327,6 +343,10 @@ export class AvoidanceEngine {
   private restoreSnapshot(snapshot: EngineSnapshot) {
     this.frame = snapshot.tick
     this.markerIndex = snapshot.markerIndex
+    this.runtimeEmitterOverrides.clear()
+    for (const [key, override] of snapshot.runtimeEmitterOverrides ?? []) {
+      this.runtimeEmitterOverrides.set(key, cloneEmitterOverride(override))
+    }
     this.actorWorld.restoreSnapshot(snapshot.actorWorld)
     this.pool.restoreSnapshot(snapshot.bullets)
     this.emitters.restoreSnapshot(snapshot.emitters)
@@ -472,11 +492,16 @@ export class AvoidanceEngine {
       })
       return
     }
+    if (event.type === 'set_emitter') {
+      this.setEmitter(event.params as SetEmitterEventParams)
+      return
+    }
     if (event.type === 'reset_scene') {
       const optionsSpecified = ['clearBullets', 'resetPlayer', 'resetEffects']
         .some(key => p[key] !== undefined)
       if (!optionsSpecified) {
         this.pool.clear()
+        this.runtimeEmitterOverrides.clear()
         this.emitters.reset()
         this.platforms.reset()
         this.actorWorld.reset()
@@ -487,6 +512,7 @@ export class AvoidanceEngine {
         this.player.reset()
         return
       }
+
       if (p.clearBullets === true) {
         this.pool.clear()
         this.actorWorld.clearKind('bullet')
@@ -667,6 +693,43 @@ export class AvoidanceEngine {
         number(p.intensity, 0.5, 0, 1),
         number(p.glitch, 0, 0, 100),
       )
+    }
+  }
+
+  private setEmitter(command: SetEmitterEventParams) {
+    const scope = command.applyScope ?? 'both'
+    const hasInstanceFilter = Boolean(command.targetInstanceId?.trim() || command.targetTag?.trim())
+    if ((scope === 'both' || scope === 'future_only') && !hasInstanceFilter) {
+      const blueprint = this.actorWorld.blueprints.get(command.targetBlueprintId)
+      if (blueprint) {
+        const emitters = getBlueprintEmitters(blueprint)
+          .filter(emitter => command.emitterId === 'all' || emitter.id === command.emitterId)
+        const patch: RuntimeEmitterOverride = {}
+        const overrideFlags = {
+          intervalTicks: command.override_intervalTicks,
+          count: command.override_count,
+          speed: command.override_speed,
+          angleOffset: command.override_angleOffset,
+          spreadDeg: command.override_spreadDeg,
+          spawnBlueprintId: command.override_spawnBlueprintId,
+        }
+        for (const key of ['enabled', 'intervalTicks', 'count', 'speed', 'angleOffset', 'spreadDeg', 'spawnBlueprintId'] as const) {
+          const value = command[key]
+          if (value !== undefined && (key === 'enabled' || overrideFlags[key] !== false)) {
+            Object.assign(patch, { [key]: value })
+          }
+        }
+        for (const emitter of emitters) {
+          const key = `${command.targetBlueprintId}::${emitter.id}`
+          this.runtimeEmitterOverrides.set(key, {
+            ...this.runtimeEmitterOverrides.get(key),
+            ...cloneEmitterOverride(patch),
+          })
+        }
+      }
+    }
+    if (scope === 'both' || scope === 'existing_only') {
+      this.actorWorld.applyEmitterControl(command)
     }
   }
 
