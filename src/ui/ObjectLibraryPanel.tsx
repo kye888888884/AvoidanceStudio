@@ -220,6 +220,7 @@ export function ObjectLibraryPanel({
   const [editError, setEditError] = useState('')
   const [deleteCandidate, setDeleteCandidate] = useState<EntityBlueprint | null>(null)
   const [deleteReferences, setDeleteReferences] = useState<BlueprintReference[]>([])
+  const [categoryFilter, setCategoryFilter] = useState<'all' | 'bullet' | 'block'>('all')
   const [sortBy, setSortBy] = useState<BlueprintSort>(() => {
     try {
       return localStorage.getItem(BLUEPRINT_SORT_KEY) === 'name' ? 'name' : 'latest'
@@ -230,6 +231,7 @@ export function ObjectLibraryPanel({
   const selected = blueprints.find(blueprint => blueprint.id === selectedId) ?? blueprints[0]
   const selectedVisual = normalizeBlueprintVisual(selected?.visual)
   const filtered = useMemo(() => blueprints
+    .filter(blueprint => categoryFilter === 'all' || objectCategory(blueprint) === categoryFilter)
     .map((blueprint, index) => ({ blueprint, index }))
     .sort((a, b) => {
       if (sortBy === 'name') {
@@ -240,7 +242,7 @@ export function ObjectLibraryPanel({
       }
       return (b.blueprint.updatedAt ?? 0) - (a.blueprint.updatedAt ?? 0) || a.index - b.index
     })
-    .map(item => item.blueprint), [blueprints, sortBy])
+    .map(item => item.blueprint), [blueprints, sortBy, categoryFilter])
   useEffect(() => {
     try {
       localStorage.setItem(BLUEPRINT_SORT_KEY, sortBy)
@@ -343,13 +345,27 @@ export function ObjectLibraryPanel({
     <section className="blueprint-list-section">
       <div className="blueprint-heading">
         <div><strong>📦 오브젝트</strong><small>{blueprints.length}개 · OBJECT COMPOSITION</small></div>
-        <div className="blueprint-heading-actions">
+      </div>
+      <div className="blueprint-toolbar">
+        <div className="blueprint-toolbar-left">
+          <div className="blueprint-kind-filters" role="group" aria-label="오브젝트 종류 필터">
+            {([
+              ['all', '전체'],
+              ['bullet', '탄막'],
+              ['block', '블럭'],
+            ] as const).map(([category, label]) => <button key={category} type="button"
+              className={categoryFilter === category ? 'active' : ''}
+              aria-pressed={categoryFilter === category}
+              onClick={() => setCategoryFilter(category)}>{label}</button>)}
+          </div>
           <div className="blueprint-sort-toggle" role="group" aria-label="오브젝트 정렬">
             <button type="button" className={sortBy === 'latest' ? 'active' : ''}
               aria-pressed={sortBy === 'latest'} onClick={() => setSortBy('latest')}>최신순</button>
             <button type="button" className={sortBy === 'name' ? 'active' : ''}
               aria-pressed={sortBy === 'name'} onClick={() => setSortBy('name')}>이름순</button>
           </div>
+        </div>
+        <div className="blueprint-heading-actions">
           <button type="button" onClick={onCreate}>＋ 새 오브젝트</button>
           <details className="starter-examples">
             <summary>✨ 예시 추가 ▾</summary>

@@ -68,6 +68,49 @@
 .blueprint-editor-actions { display: grid; gap: 5px; }
 .blueprint-editor-actions small { color: #77869a; font: 8px 'DM Mono', monospace; }
 .blueprint-empty { margin: 8px 0; padding: 9px; color: #8391a4; font-size: 9px; line-height: 1.5; }
+
+.blueprint-heading { margin-bottom: 5px; }
+.blueprint-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.blueprint-toolbar-left, .blueprint-heading-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.blueprint-heading-actions { margin-left: auto; }
+.blueprint-kind-filters { flex-wrap: nowrap; gap: 3px; margin: 0; }
+.blueprint-kind-filters button { padding: 3px 6px; font-size: 8px; white-space: nowrap; }
+.blueprint-sort-toggle button { padding: 4px 6px; font-size: 8px; }
+.blueprint-heading-actions > button, .blueprint-heading-actions .starter-examples summary {
+  padding: 4px 7px;
+  font-size: 8px;
+  white-space: nowrap;
+}
+.blueprint-card { padding: 5px 6px; }
+
+@media (min-height: 760px) {
+  .blueprint-library-panel {
+    display: flex;
+    height: 100%;
+    min-height: 0;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .blueprint-list-section {
+    flex: 0 0 auto;
+    margin-bottom: 7px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid #364153;
+    overflow: visible;
+  }
+  .blueprint-list { max-height: 168px; overflow-y: auto; }
+  .blueprint-editor {
+    flex: 1 1 auto;
+    min-height: 0;
+    margin-bottom: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+@media (max-height: 759px) {
+  .blueprint-library-panel { overflow-y: auto; }
+}
 .object-category-toggle { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 7px 0; }
 .object-category-toggle button { padding: 7px; border: 1px solid #344254; border-radius: 4px; background: #151c28; color: #aab8c8; font-size: 10px; cursor: pointer; }
 .object-category-toggle button.active { border-color: #77aa9d; background: #263b3b; color: #d7eee8; }
