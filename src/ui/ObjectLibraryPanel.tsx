@@ -418,7 +418,7 @@ export const ObjectLibraryPanel = memo(function ObjectLibraryPanel({
           </div>
         </div>
         <div className="blueprint-heading-actions">
-          <button type="button" onClick={onCreate}>＋ 새 오브젝트</button>
+          <button type="button" className="blueprint-create-button" onClick={onCreate}>＋ 새 오브젝트</button>
           <details className="starter-examples">
             <summary>✨ 예시 추가 ▾</summary>
             <div className="starter-examples-menu">
@@ -473,7 +473,7 @@ export const ObjectLibraryPanel = memo(function ObjectLibraryPanel({
     {selected ? <section className="blueprint-editor">
       <div className="blueprint-editor-heading">
         <div><strong><span className={`object-category-badge ${objectCategory(selected)}`}>{categoryLabel(selected)}</span></strong>
-          <CommitInput aria-label="오브젝트 이름" maxLength={80} value={selected.name} onCommit={value => {
+          <CommitInput className="blueprint-name-input" aria-label="오브젝트 이름" maxLength={80} value={selected.name} onCommit={value => {
             const name = value.trim() || `오브젝트 ${Math.max(1, blueprints.findIndex(blueprint => blueprint.id === selected.id) + 1)}`
             if (name !== selected.name) update({ name })
           }} />

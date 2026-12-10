@@ -23,6 +23,26 @@
 .top-action.export { color: #b6ecdc; border-color: #537c75; background: #263d3b; }
 .sprite-link { display: inline-flex; align-items: center; text-decoration: none; white-space: nowrap; }
 .top-action:hover, .timeline-actions button:hover { border-color: #91daca; color: white; }
+.studio-action-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 9px;
+  border: 1px solid #456b64;
+  border-radius: 5px;
+  background: #263d3b;
+  color: #b6ecdc;
+  font-size: 9px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color .12s, border-color .12s, color .12s, transform .08s;
+}
+.studio-action-button:hover:not(:disabled) { border-color: #91daca; background: #31534c; color: #f0fff9; }
+.studio-action-button:active:not(:disabled) { background: #1d3531; transform: translateY(1px); }
+.studio-action-button:disabled { border-color: #30394a; background: #202735; color: #657185; cursor: not-allowed; }
+.studio-action-button:focus-visible { outline: 2px solid #91e8d1; outline-offset: 2px; }
 .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 350px; flex: 1; min-height: 0; }
 .main-column { min-width: 0; display: flex; flex-direction: column; }
 .section-heading, .timeline-header, .inspector-header { height: 49px; display: flex; align-items: center; justify-content: space-between; padding: 0 23px; border-bottom: 1px solid #2b3140; flex-shrink: 0; }
@@ -50,6 +70,8 @@
 .bgm-volume, .sfx-volume { display: flex; align-items: center; gap: 6px; color: #8e9bad; font: 9px 'DM Mono', monospace; white-space: nowrap; }.bgm-volume input, .sfx-volume input { width: 68px; accent-color: #a7e8d6; }.sfx-mute { min-width: 76px; }
 .upload-button { height: 32px; border: 1px solid #537c75; border-radius: 5px; background: #263d3b; color: #b6ecdc; padding: 0 12px; font-size: 11px; font-weight: 600; white-space: nowrap; }.upload-button span { font-size: 15px; }.upload-button:hover { border-color: #91daca; color: white; }.upload-button:disabled { opacity: .48; cursor: wait; }
 .timeline-header { border: 0; height: 52px; }.timeline-actions { display: flex; align-items: center; gap: 10px; }.timeline-actions button { height: 29px; }.audio-name { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; color: #738095; }
+.timeline-actions .studio-action-button { min-height: 27px; padding: 0 8px; border: 1px solid #456b64; background: #263d3b; color: #b6ecdc; }
+.timeline-actions .studio-action-button:hover:not(:disabled) { border-color: #91daca; background: #31534c; color: #f0fff9; }
 .timeline-area { padding: 0 23px; }.ruler { height: 17px; position: relative; overflow: hidden; color: #748195; font: 9px 'DM Mono', monospace; padding: 0 0 7px; }.ruler-content { position: relative; height: 100%; }.ruler span { position: absolute; transform: translateX(-50%); white-space: nowrap; }.timeline-edge-gutter { position: absolute; z-index: 1; top: 0; bottom: 0; width: 24px; background: #101624; border-right: 1px solid #536074; pointer-events: none; }.timeline-edge-gutter.left { left: 0; }.timeline-edge-gutter.right { border-right: 0; border-left: 1px solid #536074; }
 .timeline-tools { min-height: 34px; display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin: 0 0 5px; }.timeline-tools > button, .range-actions button { min-height: 26px; padding: 0 8px; border: 1px solid #343c4d; border-radius: 4px; background: #202735; color: #9eacbf; font-size: 9px; white-space: nowrap; }.timeline-tools > button.active, .range-actions button.active { border-color: #6bab9c; background: #294640; color: #b7f5e1; }.timeline-tools > button:disabled, .range-actions button:disabled { opacity: .45; cursor: not-allowed; }.timeline-tools > span { min-width: 35px; color: #c5d3df; font: 9px 'DM Mono', monospace; text-align: center; }.range-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding-left: 7px; border-left: 1px solid #394253; }.range-actions strong { color: #a4e8d4; font-size: 9px; white-space: nowrap; }.range-actions input { width: 54px; height: 25px; padding: 0 4px; border: 1px solid #343c4d; border-radius: 4px; background: #141a25; color: #d3dce8; font: 10px 'DM Mono', monospace; }
 .track { height: 120px; position: relative; background: #171d2d; border: 1px solid #30394a; overflow: hidden; cursor: crosshair; touch-action: none; }.track-content { height: 100%; position: absolute; top: 0; left: 0; }.marker-lane { height: 32px; border-bottom: 1px solid #30394a; position: relative; z-index: 2; }.waveform { position: absolute; top: 32px; left: 0; z-index: 0; width: 100%; height: 88px; display: block; }.wave-empty { position: absolute; z-index: 1; top: 68px; left: 50%; transform: translateX(-50%); white-space: nowrap; color: #647285; font-size: 10px; pointer-events: none; background: #171d2d; padding: 0 9px; }.range-highlight { position: absolute; top: 0; bottom: 0; z-index: 1; background: rgba(125, 202, 185, .16); border-left: 1px solid rgba(151, 232, 210, .75); border-right: 1px solid rgba(151, 232, 210, .75); pointer-events: none; }
@@ -258,7 +280,26 @@ html, body, #root { width: 100%; height: 100%; overflow: hidden; }
 .inspector-bottom { flex: 0 0 40px; }
 .ai-request-button { min-height: 28px; margin-left: auto; padding: 0 8px; flex: 0 0 auto; border: 1px solid #47675f; border-radius: 5px; background: #263d3b; color: #c2eddf; font-size: 9px; white-space: nowrap; }
 .marker-title .delete-marker-button { margin-left: auto; }
+.marker-title .studio-action-button { border-color: #456b64; background: #263d3b; color: #b6ecdc; }
+.marker-title .studio-action-button:hover:not(:disabled) { border-color: #91daca; background: #31534c; color: #f0fff9; }
 .marker-title .ai-request-button { margin-left: 0; }
+.marker-toolbar-action { min-height: 26px; padding: 0 8px; }
+.studio-text-input, .blueprint-name-input, .marker-name-input {
+  min-width: 0;
+  height: 29px;
+  padding: 0 8px;
+  border: 1px solid #3d4c5f;
+  border-radius: 5px;
+  background: #121a26;
+  color: #dce8f3;
+  font: 10px 'Noto Sans KR', sans-serif;
+}
+.studio-text-input:hover, .blueprint-name-input:hover, .marker-name-input:hover { border-color: #617889; }
+.studio-text-input:focus, .blueprint-name-input:focus, .marker-name-input:focus {
+  border-color: #82cdb9;
+  outline: 2px solid #91e8d144;
+  outline-offset: 1px;
+}
 .ai-request-button:hover { border-color: #91daca; color: #fff; }
 .marker-title { flex-wrap: wrap; }
 .statusbar { flex: 0 0 24px; }

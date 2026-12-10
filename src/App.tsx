@@ -1635,8 +1635,8 @@ function App() {
           <WaveformTrack key={audioVersion}
             headerActions={<div className="timeline-actions">
               <button onClick={addMarker}>＋ 마커 (M)</button>
-              <button onClick={copySelectedMarkers} disabled={!targetMarkers.length}>복사</button>
-              <button onClick={pasteCopiedMarkers} disabled={!copiedMarkerCount}>붙여넣기</button>
+              <button type="button" className="studio-action-button marker-toolbar-action" title="선택한 마커 복사" onClick={copySelectedMarkers} disabled={!targetMarkers.length}>복사</button>
+              <button type="button" className="studio-action-button marker-toolbar-action" title="복사한 마커 붙여넣기" onClick={pasteCopiedMarkers} disabled={!copiedMarkerCount}>붙여넣기</button>
               <span className="audio-name" title={audioInfo.filename}>{audioInfo.filename || '오디오 없음 · 가상 타이머'}</span>
             </div>}
             peaks={audioInfo.peaks} audioDuration={audioInfo.audioDuration} duration={duration}
@@ -1713,8 +1713,8 @@ function App() {
           <div className="marker-title"><div className="marker-symbol">◆</div><div><span>SELECTED MARKER · {timecode(selected.timeSec)}</span></div>
             <input aria-label="마커 색상 선택" type="color" value={selected.color ?? '#5eead4'}
               onChange={event => updateMarkerColors([selected.id], event.target.value)} />
-            <button type="button" onClick={copySelectedMarkers}>복사</button>
-            <button type="button" onClick={pasteCopiedMarkers} disabled={!copiedMarkerCount}>붙여넣기</button>
+            <button type="button" className="studio-action-button marker-toolbar-action" title="선택한 마커 복사" onClick={copySelectedMarkers}>복사</button>
+            <button type="button" className="studio-action-button marker-toolbar-action" title="복사한 마커 붙여넣기" onClick={pasteCopiedMarkers} disabled={!copiedMarkerCount}>붙여넣기</button>
             <button type="button" className="delete-marker-button" onClick={() => deleteMarkers([selected.id])}
               disabled={selected.timeSec === 0}>🗑️ 마커 삭제</button>
             <button type="button" className="ai-request-button" onClick={focusAiForSelectedMarker}>🤖 AI에게 이 마커 요청</button>

@@ -10,7 +10,7 @@
 .marker-reset-settings, .event-class-settings { margin: 0 0 14px; padding: 11px 12px; border: 1px solid #30394a; border-radius: 6px; background: #1c2431; color: #cbd6e3; display: flex; flex-direction: column; gap: 8px; }.marker-reset-settings > strong, .event-class-settings > strong { font-size: 10px; }.marker-reset-settings > label { display: flex; align-items: center; gap: 7px; color: #aab6c6; font-size: 9px; }.marker-reset-settings input[type="checkbox"] { accent-color: #a7e8d6; }.marker-reset-settings > small { color: #758398; font-size: 8px; }.player-position-fields, .control-number-fields { display: flex; gap: 8px; }.player-position-fields label, .control-number-fields label, .event-control-card label { display: flex; flex: 1; flex-direction: column; gap: 4px; color: #9ba8ba; font-size: 8px; }.player-position-fields input, .event-control-card input, .event-control-card select { min-width: 0; width: 100%; height: 26px; padding: 0 6px; border: 1px solid #364153; border-radius: 4px; background: #141a25; color: #cbd6e3; font-size: 9px; }.event-control-card { display: flex; flex-direction: column; gap: 7px; padding: 9px; border: 1px solid #333e50; border-radius: 5px; background: #202735; }.event-control-card > label { width: 100%; }
 .event-option-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .event-control-card .event-checkbox { width: auto; flex: 0 1 auto; flex-direction: row; align-items: center; gap: 5px; padding: 4px 7px; border: 1px solid #3b4c5d; border-radius: 12px; background: #19232f; white-space: nowrap; }
-.event-control-card .event-checkbox input { width: auto; accent-color: #a7e8d6; }
+.event-control-card .event-checkbox input { width: 14px; height: 14px; flex: 0 0 14px; }
 .background-settings label { display: flex; flex-direction: column; gap: 5px; color: #9ba8ba; font-size: 9px; }
 .background-settings select { min-width: 0; height: 28px; padding: 0 7px; color: #cbd6e3; background: #141a25; border: 1px solid #364153; border-radius: 4px; font-size: 10px; }
 .background-color-row { display: flex; gap: 10px; }
@@ -31,7 +31,8 @@
 .advanced-physics-fields summary { color: #93a6bc; font-size: 9px; cursor: pointer; }
 .advanced-physics-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin-top: 8px; }
 .event-control-card .event-checkbox { flex-direction: row; align-items: center; }
-.event-control-card .event-checkbox input { width: auto; accent-color: #a7e8d6; }
+.event-control-card .event-checkbox input { width: 14px; height: 14px; flex: 0 0 14px; }
+.marker-name-input { width: min(100%, 260px); }
 .macro-test-button { align-self: flex-start; padding: 5px 8px; border: 1px solid #31566a; border-radius: 4px; background: #193344; color: #9bdcf6; font-size: 9px; cursor: pointer; }
 .event-list-heading { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 7px; color: #d3deeb; font-size: 10px; }
 .event-quick-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }

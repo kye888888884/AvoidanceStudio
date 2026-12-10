@@ -354,7 +354,7 @@ export const MarkerEditor = memo(function MarkerEditor({
   return <>
     <div className="marker-name-editor">
       <label>마커 이름
-        <CommitTextInput aria-label="마커 이름" maxLength={80} value={marker.name} onCommit={onNameChange} />
+        <CommitTextInput className="marker-name-input" aria-label="마커 이름" maxLength={80} value={marker.name} onCommit={onNameChange} />
       </label>
     </div>
     <section className="event-class-settings">
