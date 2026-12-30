@@ -29,3 +29,17 @@ data/
 *.njsproj
 *.sln
 *.sw?
+
+# Local GameMaker desktop distribution
+local-build/
+AvoidanceStudio-local-win-x64.zip
+
+# Local reference projects and archives
+/IWBT-GMS2_3-Engine-YoYoYo-Edition-master/
+/IWBT-GMS2_3-Engine-YoYoYo-Edition-master.zip
+/YoYoYo_GM.yyp/
+/YoYoYo_GM.yyp.zip
+/shSumin/
+/shSumin.zip
+/Danmaku-main/
+/Danmaku-main.zip
