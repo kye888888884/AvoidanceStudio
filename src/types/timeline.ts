@@ -1,8 +1,9 @@
-import type { ActorControlEvent, ActorSpawnEvent, EntityBlueprint, EmitterConfig } from './blueprint'
-import { getBlueprintEmitters, normalizeBlueprintEmitters, normalizeBlueprintVisual } from './blueprint'
-import { parseRgba } from '../utils/color'
-import type { NumberOrRange } from './randomRange'
-import { isNumberOrRange } from './randomRange'
+import { validateGmlProject, type GmlProject } from './gml.ts'
+import type { ActorControlEvent, ActorSpawnEvent, CoordinateLayoutAsset, EntityBlueprint, EmitterConfig } from './blueprint.ts'
+import { getBlueprintEmitters, normalizeBlueprintEmitters, normalizeBlueprintVisual } from './blueprint.ts'
+import { parseRgba } from '../utils/color.ts'
+import type { NumberOrRange } from './randomRange.ts'
+import { isNumberOrRange } from './randomRange.ts'
 
 export type EventType =
   | 'ring' | 'polygon' | 'spiral' | 'aimed' | 'laser' | 'camera' | 'flash' | 'background'
@@ -30,9 +31,7 @@ export interface SetEmitterEventParams {
   override_spreadDeg?: boolean
   override_spawnBlueprintId?: boolean
 }
-export type BulletSpriteType =
-  | 'cherry' | 'cherry_glow_cyan' | 'cherry_red' | 'cherry_outline_white' | 'none'
-  | 'bullet' | 'orb' | 'needle' | 'star' | 'block' | 'sprCherry'
+export type BulletSpriteType = string
 export type ConceptIntensity = 'silence' | 'low' | 'mid' | 'high'
 export type BulletControlAction = 'despawn' | 'aim_player' | 'accelerate' | 'freeze' | 'resume' | 'split_now'
 export type VfxEffectType = 'invert' | 'glitch' | 'chromatic' | 'spotlight' | 'vignette' | 'equalizer'
@@ -325,7 +324,8 @@ export interface ProjectConcept {
 }
 
 export interface TimelineEvent {
-  offsetSec: number
+  id?: string
+  delayTicks: number
   type: EventType
   params: TimelineEventParams
   spawn?: ActorSpawnEvent
@@ -347,18 +347,26 @@ export interface PlacedBlock {
   y: number
   w: number
   h: number
+  width?: number
+  height?: number
+  tiledRender?: boolean
+  zIndex?: number
   tilesetId: string
   tileX: number
   tileY: number
   tileSize: number
 }
 
-export interface BlockSegment {
+export interface BlockLayoutTile {
+  gx: number
+  gy: number
+  spriteId?: string
+}
+
+export interface BlockLayoutAsset {
   id: string
   name: string
-  startSec: number
-  endSec: number
-  blocks: PlacedBlock[]
+  tiles: BlockLayoutTile[]
 }
 
 export function createDefaultArenaBlocks(): PlacedBlock[] {
@@ -385,13 +393,17 @@ export function createDefaultArenaBlocks(): PlacedBlock[] {
 
 export interface TimelineProject {
   version: 1
+  mode?: 'gml' | 'timeline'
+  gml?: GmlProject
   title: string
   bpm: number
+  beatOffsetSec?: number
   fps: 50
   width: 800
   height: 608
   markers: TimelineMarker[]
-  blockSegments?: BlockSegment[]
+  blockLayouts?: BlockLayoutAsset[]
+  coordinateLayouts?: CoordinateLayoutAsset[]
   emitterDefs?: EmitterDefinition[]
   blueprints?: EntityBlueprint[]
   concept?: ProjectConcept
@@ -402,8 +414,76 @@ export interface TimelineProject {
   seed?: number
 }
 
+export function migrateLegacyProject(raw: unknown): TimelineProject {
+  if (!raw || typeof raw !== 'object') throw new Error('프로젝트 JSON이 객체가 아닙니다.')
+  const project = JSON.parse(JSON.stringify(raw)) as TimelineProject & Record<string, unknown>
+  delete project.blockWindows
+  delete project.blockTimelines
+  if (!Array.isArray(project.markers) ||
+      project.markers.some(marker => !object(marker) || !Array.isArray(marker.events) || marker.events.some(event => !object(event)))) {
+    throw new Error('프로젝트 마커와 이벤트 목록을 확인해 주세요.')
+  }
+  if (project.blueprints !== undefined && (!Array.isArray(project.blueprints) || project.blueprints.some(item => !object(item)))) {
+    throw new Error('프로젝트 오브젝트 목록을 확인해 주세요.')
+  }
+  if (Array.isArray(project.blueprints)) {
+    project.blueprints = project.blueprints.map(blueprint => {
+      const cleanBlueprint = blueprint as EntityBlueprint & Record<string, unknown>
+      delete cleanBlueprint.behaviors
+      delete cleanBlueprint.behaviorModules
+      if (cleanBlueprint.visual) {
+        const sprite = String(cleanBlueprint.visual.sprite ?? '')
+        if (['탄막', '구체', '바늘', '별', '블록'].includes(sprite)) cleanBlueprint.visual.sprite = 'cherry'
+      }
+      return cleanBlueprint
+    })
+  }
+  return Array.isArray(project.blockSegments) && project.blockSegments.length
+    ? normalizeProjectBackgrounds(project) : sanitizeLegacyProjectFields(project)
+}
+
 export function sortMarkersByTime(markers: TimelineMarker[]): TimelineMarker[] {
   return [...markers].sort((left, right) => left.timeSec - right.timeSec)
+}
+
+export function encodeBlockLayoutSpriteId(block: PlacedBlock): string {
+  return [
+    block.tilesetId,
+    block.tileX,
+    block.tileY,
+    block.tileSize,
+    block.width ?? block.w,
+    block.height ?? block.h,
+    block.tiledRender === false ? '0' : '1',
+    block.zIndex ?? 0,
+  ].join(':')
+}
+
+export function decodeBlockLayoutSpriteId(spriteId?: string): {
+  tilesetId: string
+  tileX: number
+  tileY: number
+  tileSize: number
+  width: number
+  height: number
+  tiledRender: boolean
+  zIndex: number
+} {
+  const parts = (spriteId ?? '').split(':')
+  const finite = (value: string | undefined, fallback: number) => {
+    const parsed = Number(value)
+    return Number.isFinite(parsed) ? parsed : fallback
+  }
+  return {
+    tilesetId: parts[0] || 'tileBasic',
+    tileX: Math.max(0, finite(parts[1], 0)),
+    tileY: Math.max(0, finite(parts[2], 0)),
+    tileSize: Math.max(1, finite(parts[3], 32)),
+    width: Math.max(1, finite(parts[4], 32)),
+    height: Math.max(1, finite(parts[5], 32)),
+    tiledRender: parts[6] !== '0',
+    zIndex: finite(parts[7], 0),
+  }
 }
 
 const types = new Set<EventType>([
@@ -420,52 +500,55 @@ const bulletSprites = new Set<BulletSpriteType>([
   'sprCherry',
 ])
 const validSprite = (sprite: unknown) =>
-  typeof sprite === 'string' && (bulletSprites.has(sprite as BulletSpriteType) ||
-    /^cherry_(?:glow|outline)_[-a-z0-9_]+$/i.test(sprite))
+  typeof sprite === 'string' && sprite.trim().length > 0
 const bulletControlActions = new Set<BulletControlAction>(['despawn', 'aim_player', 'accelerate', 'freeze', 'resume', 'split_now'])
 const vfxEffects = new Set<VfxEffectType>(['invert', 'glitch', 'chromatic', 'spotlight', 'vignette', 'equalizer'])
-const emitterPatterns = new Set<EmitterPattern>(['ring', 'polygon', 'spiral', 'aimed', 'stream'])
 const easingTypes = new Set<TransitionEasing>(['linear', 'easeInOut'])
 const object = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
-const validSpawnArea = (value: unknown) => object(value) &&
-  typeof value.enabled === 'boolean' &&
-  ['rect', 'circle'].includes(String(value.shape)) &&
-  ['per_burst', 'per_bullet'].includes(String(value.randomMode)) &&
-  ['minX', 'maxX', 'minY', 'maxY', 'radius'].every(key => finite(value[key])) &&
-  Number(value.radius) >= 0
-const validCustomOffsets = (value: unknown) => object(value) &&
-  (value.enabled === undefined || typeof value.enabled === 'boolean') &&
-  (value.points === undefined || Array.isArray(value.points) && value.points.length <= 1000 &&
-    value.points.every(point => object(point) && finite(point.dx) && finite(point.dy) &&
-      (point.angleDeg === undefined || finite(point.angleDeg)))) &&
-  (value.scale === undefined || validNumberRange(value.scale, 0, 1000)) &&
-  (value.rotateWithParent === undefined || typeof value.rotateWithParent === 'boolean')
+const validSpawnZones = (value: unknown) => Array.isArray(value) && value.every(zone =>
+  object(zone) &&
+  typeof zone.id === 'string' &&
+  ['rect', 'circle'].includes(String(zone.shape)) &&
+  finite(zone.weight) && zone.weight >= 0 &&
+  ['xMin', 'xMax', 'yMin', 'yMax', 'cx', 'cy', 'radius'].every(key => finite(zone[key])) &&
+  finite(zone.radius) && zone.radius >= 0 &&
+  (zone.angleOffsetDeg === undefined || finite(zone.angleOffsetDeg)))
+
 const validEmitterConfig = (value: unknown, requireId: boolean) => {
   if (!object(value) ||
       requireId && (typeof value.id !== 'string' || !value.id.trim()) ||
       value.name !== undefined && typeof value.name !== 'string' ||
       value.enabled !== undefined && typeof value.enabled !== 'boolean' ||
-      value.enabled !== false && (typeof value.spawnBlueprintId !== 'string' || !value.spawnBlueprintId) ||
-      !emitterPatterns.has(value.pattern as EmitterPattern) ||
+      value.enabled !== false && (
+        (typeof value.spawnBlueprintId !== 'string' || !value.spawnBlueprintId) &&
+        (typeof value.bulletBlueprintId !== 'string' || !value.bulletBlueprintId)) ||
+      value.startDelayTicks !== undefined && !validNumberRange(value.startDelayTicks, 0, 300000, true) ||
+      (value.mode !== undefined && !['normal', 'layout'].includes(String(value.mode))) ||
       !validNumberRange(value.intervalTicks, 1, 30000, true) ||
-      !finite(value.count) || value.count < 1 || value.count > 1000 || !Number.isInteger(value.count) ||
+      (value.count !== undefined && !validNumberRange(value.count, 1, 1000, true)) ||
       !validNumberRange(value.speed, 0, 100) ||
+      (value.speedPerBullet !== undefined && typeof value.speedPerBullet !== 'boolean') ||
+      (value.emitCount !== undefined && (!finite(value.emitCount) || value.emitCount < 0 || !Number.isInteger(value.emitCount))) ||
+      (value.spawnZonesEnabled !== undefined && typeof value.spawnZonesEnabled !== 'boolean') ||
+      (value.spawnZoneMode !== undefined && !['one','all'].includes(String(value.spawnZoneMode))) ||
+      (value.spawnZones !== undefined && !validSpawnZones(value.spawnZones)) ||
+      (value.angleDeg !== undefined && !finiteOrRange(value.angleDeg)) ||
+      (value.angleStepDeg !== undefined && !finiteOrRange(value.angleStepDeg)) ||
+      (value.spreadDeg !== undefined && !finiteOrRange(value.spreadDeg)) ||
+      (value.isCircular !== undefined && typeof value.isCircular !== 'boolean') ||
+      (value.attachRotateSpeedDeg !== undefined && !finiteOrRange(value.attachRotateSpeedDeg)) ||
+      (value.layoutSpeedMode !== undefined && !['fixed', 'arrival_ticks'].includes(String(value.layoutSpeedMode))) ||
+      (value.arrivalTicks !== undefined && !validNumberRange(value.arrivalTicks, 1, 300000, true)) ||
       value.angle !== undefined && !finiteOrRange(value.angle) ||
-      value.spawnRelativeToPlayerPos !== undefined && typeof value.spawnRelativeToPlayerPos !== 'boolean' ||
-      value.angleRelativeToPlayer !== undefined && typeof value.angleRelativeToPlayer !== 'boolean' ||
+      value.spawnAtPlayer !== undefined && typeof value.spawnAtPlayer !== 'boolean' ||
+      value.aimAtPlayer !== undefined && typeof value.aimAtPlayer !== 'boolean' ||
+      value.spawnRadius !== undefined && !finiteOrRange(value.spawnRadius) ||
+      value.spawnDirectionDeg !== undefined && !finiteOrRange(value.spawnDirectionDeg) ||
       value.attachToParent !== undefined && typeof value.attachToParent !== 'boolean' ||
-      value.emitOnceOnSpawn !== undefined && typeof value.emitOnceOnSpawn !== 'boolean' ||
-      value.armLayout !== undefined && (!object(value.armLayout) ||
-        typeof value.armLayout.enabled !== 'boolean' ||
-        !finite(value.armLayout.armCount) || !Number.isInteger(value.armLayout.armCount) || value.armLayout.armCount < 1 ||
-        !finite(value.armLayout.bulletsPerArm) || !Number.isInteger(value.armLayout.bulletsPerArm) || value.armLayout.bulletsPerArm < 1 ||
-        !finite(value.armLayout.spacing) || value.armLayout.spacing < 0 ||
-        !finite(value.armLayout.startRadius) || value.armLayout.startRadius < 0) ||
-      value.customOffsets !== undefined && !validCustomOffsets(value.customOffsets) ||
-      !optionalFinite(value, ['spreadDeg', 'spinSpeed']) ||
-      value.bulletTag !== undefined && typeof value.bulletTag !== 'string' ||
-      value.spawnArea !== undefined && !validSpawnArea(value.spawnArea)) return false
+      value.emitOnDespawn !== undefined && typeof value.emitOnDespawn !== 'boolean' ||
+      !optionalFinite(value, ['spinSpeed']) ||
+      value.bulletTag !== undefined && typeof value.bulletTag !== 'string') return false
   return true
 }
 const finiteOrRange = (value: unknown): value is NumberOrRange => isNumberOrRange(value)
@@ -535,8 +618,15 @@ function validBackground(value: unknown): value is BackgroundConfig {
   return true
 }
 
+function removeLegacySpawnFields(target: object) {
+  for (const key of ['angleOffset', 'speed', 'lifeTicks', 'speedOverride', 'angleOffsetDeg', 'lifeTicksOverride']) {
+    delete (target as Record<string, unknown>)[key]
+  }
+}
+
 export function sanitizeLegacyProjectFields(project: TimelineProject): TimelineProject {
   const clean = { ...project } as TimelineProject & Record<string, unknown>
+  delete clean.blockSegments
   delete clean.spawners
   delete clean.patterns
   delete clean.actions
@@ -545,6 +635,24 @@ export function sanitizeLegacyProjectFields(project: TimelineProject): TimelineP
     delete cleanMarker.spawners
     delete cleanMarker.patterns
     delete cleanMarker.actions
+    cleanMarker.events = marker.events.map(event => {
+      const legacy = event as TimelineEvent & { offsetSec?: number; delaySec?: number }
+      const delayTicks = legacy.delayTicks === undefined
+        ? Math.max(0, Math.round((legacy.delaySec ?? legacy.offsetSec ?? 0) * 50))
+        : legacy.delayTicks
+      const { offsetSec: _offsetSec, delaySec: _delaySec, ...eventFields } = legacy
+      removeLegacySpawnFields(eventFields)
+      if (object(event.spawn)) {
+        eventFields.spawn = { ...event.spawn }
+        removeLegacySpawnFields(eventFields.spawn)
+      }
+      if (object(event.params?.spawn)) {
+        const spawn = { ...event.params.spawn }
+        removeLegacySpawnFields(spawn)
+        eventFields.params = { ...event.params, spawn }
+      }
+      return { ...eventFields, delayTicks }
+    })
     return cleanMarker
   })
   clean.blueprints = project.blueprints?.map(normalizeBlueprintEmitters)
@@ -552,19 +660,170 @@ export function sanitizeLegacyProjectFields(project: TimelineProject): TimelineP
 }
 
 export function normalizeProjectBackgrounds(project: TimelineProject): TimelineProject {
+  const raw = project as unknown as { blockSegments?: Array<{ id: string; name: string; startSec: number; endSec: number; blocks: PlacedBlock[] }> }
+  const legacySegments = Array.isArray(raw.blockSegments) ? raw.blockSegments : []
   project = sanitizeLegacyProjectFields(project)
+  const existingLayouts = Array.isArray(project.blockLayouts)
+    ? project.blockLayouts.map(layout => ({
+      ...layout,
+      name: typeof layout.name === 'string' && layout.name.trim() ? layout.name : '새 배치',
+      tiles: Array.isArray(layout.tiles) ? layout.tiles.filter(tile =>
+        tile && Number.isFinite(tile.gx) && Number.isFinite(tile.gy) &&
+        tile.gx >= 0 && tile.gy >= 0).map(tile => ({
+          gx: Math.floor(tile.gx),
+          gy: Math.floor(tile.gy),
+          ...(typeof tile.spriteId === 'string' ? { spriteId: tile.spriteId } : {}),
+        })) : [],
+    }))
+    : []
+  const segmentLayouts = legacySegments.map((segment, index) => {
+    const id = `layout-${segment.id || index + 1}`
+    return {
+      id,
+      name: segment.name?.trim() || `배치 ${index + 1}`,
+      tiles: segment.blocks.map(block => ({
+        gx: Math.round(block.x / 32),
+        gy: Math.round(block.y / 32),
+        spriteId: encodeBlockLayoutSpriteId(block),
+      })),
+    } satisfies BlockLayoutAsset
+  })
+  const blockLayouts = existingLayouts.length
+    ? existingLayouts
+    : legacySegments.length ? segmentLayouts : [{
+      id: 'layout-room-default',
+      name: '기본 룸',
+      tiles: createDefaultArenaBlocks().map(block => ({
+        gx: Math.round(block.x / 32),
+        gy: Math.round(block.y / 32),
+        spriteId: encodeBlockLayoutSpriteId(block),
+      })),
+    }]
+  const coordinateLayouts = (Array.isArray(project.coordinateLayouts) ? project.coordinateLayouts : [])
+    .filter(layout => layout && typeof layout.id === 'string' && typeof layout.name === 'string')
+    .map(layout => ({
+      id: layout.id,
+      name: layout.name.trim() || '새 좌표 배치',
+      gridX: Math.max(4, Math.min(200, Math.round(Number.isFinite(layout.gridX) ? layout.gridX : 32))),
+      gridY: Math.max(4, Math.min(200, Math.round(Number.isFinite(layout.gridY) ? layout.gridY : 32))),
+      points: (Array.isArray(layout.points) ? layout.points : [])
+        .filter(point => point && typeof point.id === 'string' && Number.isFinite(point.dx) && Number.isFinite(point.dy))
+        .map(point => ({ id: point.id, dx: Math.round(point.dx), dy: Math.round(point.dy) })),
+    } satisfies CoordinateLayoutAsset))
+  const migratedBlueprints = [...(project.blueprints ?? [])]
+  const migratedMarkers = project.markers.map(marker => ({ ...marker }))
+  // A migrated room can start or end on an existing beat. Preserve that marker's
+  // identity and append the layout operation rather than creating a duplicate tick.
+  const placeLayout = (marker: TimelineMarker) => {
+    const existing = migratedMarkers.find(item => Math.round(item.timeSec * 50) === Math.round(marker.timeSec * 50))
+    if (existing) existing.events = [...existing.events, ...marker.events]
+    else migratedMarkers.push(marker)
+  }
+  if (!existingLayouts.length) {
+    legacySegments.forEach((segment, index) => {
+      const layout = segmentLayouts[index]
+      if (!layout) return
+      const blueprintId = `legacy-block-layout-${segment.id || index + 1}`
+      if (!migratedBlueprints.some(blueprint => blueprint.id === blueprintId)) {
+        migratedBlueprints.push({
+          id: blueprintId,
+          name: segment.name?.trim() || `블럭 배치 ${index + 1}`,
+          kind: 'platform',
+          isPlatform: true,
+          collidable: false,
+          blockSource: 'layout',
+          blockLayoutId: layout.id,
+          width: 32,
+          height: 32,
+          tiledRender: true,
+          zIndex: 0,
+          visual: { sprite: 'block', visible: true },
+          modules: [],
+        })
+      }
+      const markerId = `legacy-layout-marker-${segment.id || index + 1}`
+      const markerIndex = migratedMarkers.findIndex(marker => marker.id === markerId)
+      if (markerIndex < 0) {
+        placeLayout({
+          id: markerId,
+          name: segment.name?.trim() || `배치 ${index + 1}`,
+          timeSec: Math.max(0, segment.startSec),
+          events: [{
+            id: `legacy-layout-spawn-${segment.id || index + 1}`,
+            delayTicks: 0,
+            type: 'spawn',
+            params: {},
+            spawn: { blueprintId, x: 0, y: 0 },
+          }],
+        })
+      }
+      const removalTime = Math.max(segment.startSec, segment.endSec)
+      const removalMarkerId = `legacy-layout-remove-${segment.id || index + 1}`
+      if (!migratedMarkers.some(marker => marker.id === removalMarkerId)) {
+        placeLayout({
+          id: removalMarkerId,
+          name: `${segment.name?.trim() || `배치 ${index + 1}`} 제거`,
+          timeSec: removalTime,
+          events: [{
+            id: `legacy-layout-destroy-${segment.id || index + 1}`,
+            delayTicks: 0,
+            type: 'control',
+            params: {},
+            control: { targetBlueprintId: blueprintId, action: 'destroy' },
+          }],
+        })
+      }
+    })
+    if (project.mode !== 'gml' && legacySegments.length === 0 && !migratedBlueprints.some(blueprint =>
+      (blueprint.kind === 'platform' || blueprint.isPlatform) && blueprint.blockSource === 'layout')) {
+      const layout = blockLayouts[0]
+      const blueprintId = 'block-layout-room-default'
+      if (layout && !migratedBlueprints.some(blueprint => blueprint.id === blueprintId)) {
+        migratedBlueprints.push({
+          id: blueprintId,
+          name: '기본 룸',
+          kind: 'platform',
+          isPlatform: true,
+          collidable: false,
+          blockSource: 'layout',
+          blockLayoutId: layout.id,
+          width: 32,
+          height: 32,
+          tiledRender: true,
+          zIndex: 0,
+          visual: { sprite: 'block', visible: true },
+          modules: [],
+        })
+        if (!migratedMarkers.some(marker => marker.events.some(event =>
+          event.spawn?.blueprintId === blueprintId))) {
+          placeLayout({
+            id: 'marker-block-layout-room-default',
+            name: '기본 룸 배치',
+            timeSec: 0,
+            events: [{
+              id: 'event-block-layout-room-default',
+              delayTicks: 0,
+              type: 'spawn',
+              params: {},
+              spawn: { blueprintId, x: 0, y: 0 },
+            }],
+          })
+        }
+      }
+    }
+  }
   return {
     ...project,
-    blockSegments: project.blockSegments?.length ? project.blockSegments : [{
-      id: 'room-default', name: '기본 룸', startSec: 0,
-      endSec: Math.max(25, project.markers[project.markers.length - 1]?.timeSec ?? 0),
-      blocks: createDefaultArenaBlocks(),
-    }],
-    blueprints: project.blueprints?.map(blueprint => ({
+    blockLayouts,
+    coordinateLayouts,
+    blueprints: migratedBlueprints.map(blueprint => ({
       ...normalizeBlueprintEmitters(blueprint),
       visual: normalizeBlueprintVisual(blueprint.visual),
+      ...(blueprint.kind === 'platform' || blueprint.isPlatform
+        ? { blockSource: blueprint.blockSource ?? 'single' }
+        : {}),
     })),
-    markers: project.markers.map(marker => {
+    markers: sortMarkersByTime(migratedMarkers).map(marker => {
       const state = marker.initState ?? {}
       const background = state.background ?? (state.bgColor !== undefined
         ? { type: 'color' as const, color: /^#[0-9a-f]{6}$/i.test(state.bgColor) ? state.bgColor : '#000000' }
@@ -576,20 +835,32 @@ export function normalizeProjectBackgrounds(project: TimelineProject): TimelineP
 
 export function validateProject(value: unknown): asserts value is TimelineProject {
   if (!object(value) || value.version !== 1 || typeof value.title !== 'string' || !finite(value.bpm) || value.bpm <= 0 ||
+      (value.beatOffsetSec !== undefined && (!finite(value.beatOffsetSec) || value.beatOffsetSec < 0 || value.beatOffsetSec > 1)) ||
       (value.seed !== undefined && (!finite(value.seed) || !Number.isInteger(value.seed) || value.seed < 0 || value.seed > 0xffffffff)) ||
       value.fps !== 50 || value.width !== 800 || value.height !== 608 || !Array.isArray(value.markers) || value.markers.length === 0) {
     throw new Error('프로젝트 형식이 올바르지 않습니다. version 1, 50fps, 800×608 및 하나 이상의 마커가 필요합니다.')
   }
-  if (value.blockSegments !== undefined && (!Array.isArray(value.blockSegments) ||
-    value.blockSegments.some(segment => !object(segment) || typeof segment.id !== 'string' ||
-      typeof segment.name !== 'string' || !finite(segment.startSec) || !finite(segment.endSec) ||
-      segment.startSec < 0 || segment.endSec <= segment.startSec || !Array.isArray(segment.blocks) ||
-      segment.blocks.some(block => !object(block) || typeof block.id !== 'string' ||
-        !finite(block.x) || !finite(block.y) || !finite(block.w) || !finite(block.h) ||
-        !finite(block.tileX) || !finite(block.tileY) || !finite(block.tileSize) ||
-        block.w <= 0 || block.h <= 0 || block.tileX < 0 || block.tileY < 0 ||
-        block.tileSize <= 0 || typeof block.tilesetId !== 'string')))) {
-    throw new Error('블럭 레이아웃 구간 또는 배치 데이터 형식이 올바르지 않습니다.')
+  if (value.mode !== undefined && value.mode !== 'gml' && value.mode !== 'timeline') {
+    throw new Error('지원하지 않는 실행 모드입니다.')
+  }
+  if (value.gml !== undefined || value.mode === 'gml') validateGmlProject(value.gml)
+  if (value.blockLayouts !== undefined && (!Array.isArray(value.blockLayouts) ||
+    value.blockLayouts.some(layout => !object(layout) || typeof layout.id !== 'string' ||
+      typeof layout.name !== 'string' || !Array.isArray(layout.tiles) ||
+      layout.tiles.some(tile => !object(tile) || !finite(tile.gx) || !finite(tile.gy) ||
+        tile.gx < 0 || tile.gy < 0 ||
+        (tile.spriteId !== undefined && typeof tile.spriteId !== 'string'))))) {
+    throw new Error('블럭 배치 라이브러리 데이터 형식이 올바르지 않습니다.')
+  }
+  if (value.coordinateLayouts !== undefined) {
+    if (!Array.isArray(value.coordinateLayouts) || value.coordinateLayouts.some(layout =>
+      !object(layout) || typeof layout.id !== 'string' || typeof layout.name !== 'string' ||
+      !finite(layout.gridX) || !finite(layout.gridY) || layout.gridX < 4 || layout.gridY < 4 ||
+      layout.gridX > 200 || layout.gridY > 200 || !Array.isArray(layout.points) ||
+      layout.points.some(point => !object(point) || typeof point.id !== 'string' ||
+        !finite(point.dx) || !finite(point.dy)))) {
+      throw new Error('좌표 배치 라이브러리 데이터 형식이 올바르지 않습니다.')
+    }
   }
   const emitterDefs = value.emitterDefs
   if (emitterDefs !== undefined && !Array.isArray(emitterDefs)) {
@@ -606,6 +877,7 @@ export function validateProject(value: unknown): asserts value is TimelineProjec
         (blueprint.kind !== undefined && !['anchor', 'emitter', 'bullet', 'platform'].includes(String(blueprint.kind))) ||
         (blueprint.collidable !== undefined && typeof blueprint.collidable !== 'boolean') ||
         (blueprint.isPlatform !== undefined && typeof blueprint.isPlatform !== 'boolean') ||
+        (blueprint.carryPlayer !== undefined && typeof blueprint.carryPlayer !== 'boolean') ||
         !Array.isArray(blueprint.modules) ||
         (blueprint.badgeColor !== undefined && (typeof blueprint.badgeColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(blueprint.badgeColor)))) {
       throw new Error('오브젝트의 ID, 이름, 종류 또는 모듈 형식이 올바르지 않습니다.')
@@ -634,32 +906,20 @@ export function validateProject(value: unknown): asserts value is TimelineProjec
     if (blueprint.emitter !== undefined && (!object(blueprint.emitter) ||
         (blueprint.emitter.enabled !== undefined && typeof blueprint.emitter.enabled !== 'boolean') ||
         (blueprint.emitter.enabled !== false && (typeof blueprint.emitter.spawnBlueprintId !== 'string' || !blueprint.emitter.spawnBlueprintId)) ||
-        !['ring', 'polygon', 'spiral', 'aimed', 'stream'].includes(String(blueprint.emitter.pattern)) ||
         !validNumberRange(blueprint.emitter.intervalTicks, 1, 30000, true) || !finite(blueprint.emitter.count) ||
         blueprint.emitter.count < 1 || blueprint.emitter.count > 1000 || !Number.isInteger(blueprint.emitter.count) ||
         !validNumberRange(blueprint.emitter.speed, 0, 100) ||
-        (blueprint.emitter.angle !== undefined && !finiteOrRange(blueprint.emitter.angle)) ||
-        (blueprint.emitter.spawnRelativeToPlayerPos !== undefined &&
-          typeof blueprint.emitter.spawnRelativeToPlayerPos !== 'boolean') ||
-        (blueprint.emitter.angleRelativeToPlayer !== undefined &&
-          typeof blueprint.emitter.angleRelativeToPlayer !== 'boolean') ||
+        (blueprint.emitter.angleDeg !== undefined && !finiteOrRange(blueprint.emitter.angleDeg)) ||
+        (blueprint.emitter.spawnAtPlayer !== undefined &&
+          typeof blueprint.emitter.spawnAtPlayer !== 'boolean') ||
+        (blueprint.emitter.aimAtPlayer !== undefined &&
+          typeof blueprint.emitter.aimAtPlayer !== 'boolean') ||
         (blueprint.emitter.attachToParent !== undefined &&
           typeof blueprint.emitter.attachToParent !== 'boolean') ||
-        (blueprint.emitter.emitOnceOnSpawn !== undefined &&
-          typeof blueprint.emitter.emitOnceOnSpawn !== 'boolean') ||
-        (blueprint.emitter.armLayout !== undefined && (!object(blueprint.emitter.armLayout) ||
-          typeof blueprint.emitter.armLayout.enabled !== 'boolean' ||
-          !finite(blueprint.emitter.armLayout.armCount) || !Number.isInteger(blueprint.emitter.armLayout.armCount) ||
-          blueprint.emitter.armLayout.armCount < 1 ||
-          !finite(blueprint.emitter.armLayout.bulletsPerArm) ||
-          !Number.isInteger(blueprint.emitter.armLayout.bulletsPerArm) ||
-          blueprint.emitter.armLayout.bulletsPerArm < 1 ||
-          !finite(blueprint.emitter.armLayout.spacing) || blueprint.emitter.armLayout.spacing < 0 ||
-          !finite(blueprint.emitter.armLayout.startRadius) || blueprint.emitter.armLayout.startRadius < 0)) ||
-        !optionalFinite(blueprint.emitter, ['spreadDeg', 'spinSpeed']) ||
-        (blueprint.emitter.bulletTag !== undefined && typeof blueprint.emitter.bulletTag !== 'string') ||
-        (blueprint.emitter.customOffsets !== undefined && !validCustomOffsets(blueprint.emitter.customOffsets)) ||
-        (blueprint.emitter.spawnArea !== undefined && !validSpawnArea(blueprint.emitter.spawnArea)))) {
+        (blueprint.emitter.emitOnDespawn !== undefined &&
+          typeof blueprint.emitter.emitOnDespawn !== 'boolean') ||
+        !optionalFinite(blueprint.emitter, ['spreadDeg']) ||
+        (blueprint.emitter.bulletTag !== undefined && typeof blueprint.emitter.bulletTag !== 'string'))) {
       throw new Error(`오브젝트 ${blueprint.name}의 Emitter 설정이 올바르지 않습니다.`)
     }
     const emitterConfigs = blueprint.emitters as EmitterConfig[] | undefined
@@ -710,8 +970,20 @@ export function validateProject(value: unknown): asserts value is TimelineProjec
     }
     blueprintIds.add(blueprint.id)
   }
+  const blockLayoutIds = new Set((value.blockLayouts ?? []).map(layout => layout.id))
+  const coordinateLayoutIds = new Set((value.coordinateLayouts ?? []).map(layout => layout.id))
+  if (blockLayoutIds.size !== (value.blockLayouts?.length ?? 0) ||
+      coordinateLayoutIds.size !== (value.coordinateLayouts?.length ?? 0)) {
+    throw new Error('배치 ID가 중복되었습니다.')
+  }
   for (const blueprint of (value.blueprints ?? []) as EntityBlueprint[]) {
+    if (blueprint.blockSource === 'layout' && blueprint.blockLayoutId && !blockLayoutIds.has(blueprint.blockLayoutId)) {
+      throw new Error(`오브젝트 ${blueprint.name}의 블럭 배치를 찾을 수 없습니다.`)
+    }
     for (const emitter of getBlueprintEmitters(blueprint)) {
+      if (emitter.mode === 'layout' && emitter.coordinateLayoutId && !coordinateLayoutIds.has(emitter.coordinateLayoutId)) {
+        throw new Error(`오브젝트 ${blueprint.name}의 좌표 배치를 찾을 수 없습니다.`)
+      }
       if (emitter.enabled !== false && emitter.spawnBlueprintId && !blueprintIds.has(emitter.spawnBlueprintId)) {
         throw new Error(`오브젝트 ${blueprint.name}의 발사 대상 오브젝트를 찾을 수 없습니다.`)
       }
@@ -723,6 +995,28 @@ export function validateProject(value: unknown): asserts value is TimelineProjec
         !blueprintIds.has(module.spawnBlueprintId))) {
       throw new Error(`오브젝트 ${blueprint.name}의 분열 대상 오브젝트를 찾을 수 없습니다.`)
     }
+  }
+  // Attachments instantiate synchronously. Reject cycles and excessive depth
+  // before an invalid edit can reach the player or replace a working project.
+  const objects = new Map((value.blueprints ?? []).map(item => [item.id, item as EntityBlueprint] as const))
+  const heights = new Map<string, number>()
+  const visiting = new Set<string>()
+  const height = (item: EntityBlueprint, depth: number): number => {
+    if (visiting.has(item.id)) throw new Error(`오브젝트 ${item.name}의 부착 관계가 순환합니다.`)
+    if (depth > 16) throw new Error('오브젝트 부착 깊이가 16단계를 초과합니다.')
+    const cached = heights.get(item.id)
+    if (cached !== undefined) return cached
+    visiting.add(item.id)
+    let result = 0
+    for (const child of item.attachments ?? []) {
+      result = Math.max(result, 1 + height(objects.get(child.blueprintId)!, depth + 1))
+    }
+    visiting.delete(item.id)
+    heights.set(item.id, result)
+    return result
+  }
+  for (const item of objects.values()) {
+    if (height(item, 0) > 16) throw new Error('오브젝트 부착 깊이가 16단계를 초과합니다.')
   }
   if (value.concept !== undefined) {
     const concept = value.concept
@@ -758,7 +1052,6 @@ export function validateProject(value: unknown): asserts value is TimelineProjec
         definition.id.length > 64 || emitterDefIds.has(definition.id) ||
         typeof definition.name !== 'string' || !definition.name.trim() || definition.name.length > 80 ||
         (definition.badgeColor !== undefined && (typeof definition.badgeColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(definition.badgeColor))) ||
-        !emitterPatterns.has(definition.pattern as EmitterPattern) ||
         !finite(definition.intervalTicks) || !Number.isInteger(definition.intervalTicks) || definition.intervalTicks < 1 || definition.intervalTicks > 30000 ||
         !finite(definition.count) || !Number.isInteger(definition.count) || definition.count < 1 || definition.count > 1000 ||
         !finite(definition.speed) || definition.speed < 0 || definition.speed > 100 ||
@@ -827,11 +1120,11 @@ export function validateProject(value: unknown): asserts value is TimelineProjec
         throw new Error(`"${key}" 스프라이트 마스크 설정이 올바르지 않습니다.`)
       }
     }
-    if ((value.bgmFile !== undefined && (typeof value.bgmFile !== 'string' || !/^bgm\.(mp3|ogg|wav|m4a|webm|opus)$/.test(value.bgmFile))) ||
-        (value.bgmName !== undefined && (typeof value.bgmName !== 'string' || value.bgmName.length > 180)) ||
-        (value.updatedAt !== undefined && typeof value.updatedAt !== 'string')) {
-      throw new Error('프로젝트 BGM 저장 정보가 올바르지 않습니다.')
-    }
+  }
+  if ((value.bgmFile !== undefined && (typeof value.bgmFile !== 'string' || !/^bgm(?:-[a-f0-9]{32})?\.(mp3|ogg|wav|m4a|webm|opus)$/.test(value.bgmFile))) ||
+      (value.bgmName !== undefined && (typeof value.bgmName !== 'string' || value.bgmName.length > 180)) ||
+      (value.updatedAt !== undefined && typeof value.updatedAt !== 'string')) {
+    throw new Error('프로젝트 BGM 저장 정보가 올바르지 않습니다.')
   }
   const ids = new Set<string>()
   for (const marker of value.markers) {
@@ -858,7 +1151,8 @@ export function validateProject(value: unknown): asserts value is TimelineProjec
     }
     ids.add(marker.id)
     for (const event of marker.events) {
-      if (!object(event) || !finite(event.offsetSec) || event.offsetSec < 0 ||
+      if (!object(event) ||
+          (!finite(event.delayTicks) || event.delayTicks < 0 || !Number.isInteger(event.delayTicks)) ||
           typeof event.type !== 'string' || !types.has(event.type as EventType) || !object(event.params)) {
         throw new Error(`"${marker.name}"의 이벤트 형식이 올바르지 않습니다.`)
       }
@@ -867,9 +1161,6 @@ export function validateProject(value: unknown): asserts value is TimelineProjec
       if (event.type === 'spawn' && (!object(spawn) || typeof spawn.blueprintId !== 'string' ||
           !blueprintIds.has(spawn.blueprintId) ||
           !validNumberRange(spawn.x, -10000, 10000) || !validNumberRange(spawn.y, -10000, 10000) ||
-          (spawn.angleOffset !== undefined && !validNumberRange(spawn.angleOffset, -10000, 10000)) ||
-          (spawn.speed !== undefined && !validNumberRange(spawn.speed, 0, 100)) ||
-          (spawn.lifeTicks !== undefined && !validNumberRange(spawn.lifeTicks, 0, 300000, true)) ||
           ['relativeToPlayerPos', 'relativeToPlayerAngle'].some(key =>
             spawn[key] !== undefined && typeof spawn[key] !== 'boolean') ||
           (spawn.instanceId !== undefined && typeof spawn.instanceId !== 'string') ||
@@ -883,8 +1174,39 @@ export function validateProject(value: unknown): asserts value is TimelineProjec
           (control.targetId !== undefined && typeof control.targetId !== 'string') ||
           (control.target !== undefined && typeof control.target !== 'string') ||
           (control.targetBlueprintId !== undefined && typeof control.targetBlueprintId !== 'string') ||
-          !['destroy', 'freeze', 'resume', 'split', 'aim_player', 'accelerate'].includes(String(control.action)) ||
-          (control.value !== undefined && !finite(control.value)))) {
+          !['destroy', 'freeze', 'resume', 'split', 'aim_player', 'accelerate', 'transform_blueprint', 'tween_transform', 'morph_block_layout'].includes(String(control.action)) ||
+          (control.value !== undefined && !finite(control.value)) ||
+          (control.newBlueprintId !== undefined && typeof control.newBlueprintId !== 'string') ||
+          control.action === 'transform_blueprint' &&
+            (typeof control.newBlueprintId !== 'string' || control.newBlueprintId.trim().length === 0 ||
+              !blueprintIds.has(control.newBlueprintId)) ||
+          control.action === 'morph_block_layout' &&
+            (control.targetLayoutId !== undefined &&
+              (typeof control.targetLayoutId !== 'string' ||
+                (blockLayoutIds.size > 0 && !blockLayoutIds.has(control.targetLayoutId)))) ||
+          control.action === 'morph_block_layout' &&
+            (control.durationTicks !== undefined &&
+              (!Number.isInteger(control.durationTicks) || Number(control.durationTicks) < 1)) ||
+          control.action === 'morph_block_layout' &&
+            (control.easing !== undefined &&
+              !(['linear', 'easeInOutQuad', 'easeOutCubic', 'easeInOutSine'] as string[]).includes(String(control.easing))) ||
+          (control.carryPlayer !== undefined && typeof control.carryPlayer !== 'boolean') ||
+          (control.spriteFadeTicks !== undefined &&
+            (!Number.isInteger(control.spriteFadeTicks) || Number(control.spriteFadeTicks) < 0)) ||
+          (control.detachFromParent !== undefined && typeof control.detachFromParent !== 'boolean') ||
+          (control.directionMode !== undefined && !['new_blueprint', 'keep', 'toward_player', 'away_from_player'].includes(String(control.directionMode))) ||
+          (control.speedOverride !== undefined && !isNumberOrRange(control.speedOverride)) ||
+          (control.resetAge !== undefined && typeof control.resetAge !== 'boolean') ||
+          control.action === 'tween_transform' && (
+            (!Number.isInteger(control.durationTicks) || Number(control.durationTicks ?? 0) < 1) ||
+            (control.easing !== undefined && !(['linear', 'easeInOutQuad', 'easeOutCubic', 'easeInOutSine'] as string[]).includes(String(control.easing))) ||
+            ['targetX', 'targetY', 'targetWidth', 'targetHeight'].some(key => {
+              const target = control[key as 'targetX' | 'targetY' | 'targetWidth' | 'targetHeight']
+              return target !== undefined && (!object(target) || typeof target.enabled !== 'boolean' ||
+                typeof target.value !== 'number' || !finite(target.value) ||
+                (target.relative !== undefined && typeof target.relative !== 'boolean'))
+            })
+          ))) {
         throw new Error(`"${marker.name}"의 control 이벤트 설정이 올바르지 않습니다.`)
       }
       if (event.type === 'set_emitter') {
@@ -933,6 +1255,8 @@ export function validateProject(value: unknown): asserts value is TimelineProjec
         patrolDistX: [0, 800], patrolDistY: [0, 608], blinkPeriodTicks: [0, 30000],
       }
       for (const [key, [min, max]] of Object.entries(bounds)) {
+        // These overrides have already been validated as a number or a seeded range.
+        if (event.type === 'set_emitter' && ['intervalTicks', 'count', 'speed', 'angleOffset', 'spreadDeg'].includes(key)) continue
         const parameter = event.params[key]
         if (parameter !== undefined && (!finite(parameter) || parameter < min || parameter > max ||
             (['count', 'repeat', 'points', 'step', 'bounceCount', 'splitAfterTicks', 'splitCount', 'blinkPeriodTicks', 'durationTicks', 'intervalTicks', 'contractTicks', 'rows', 'bloomTicks', 'meteorLanes', 'childDurationTicks'].includes(key) && !Number.isInteger(parameter)))) {
@@ -994,7 +1318,8 @@ export function validateProject(value: unknown): asserts value is TimelineProjec
            (event.params.bloomAction !== undefined && !['aim', 'split', 'radial'].includes(String(event.params.bloomAction))))) {
         throw new Error(`"${marker.name}"의 pattern_macro 이름, shape 또는 bloomAction이 올바르지 않습니다.`)
       }
-      if (event.params.sprite !== undefined && !validSprite(event.params.sprite)) {
+      if (event.params.sprite !== undefined && (!validSprite(event.params.sprite) ||
+          (event.type === 'spawn_emitter' && !bulletSprites.has(event.params.sprite as BulletSpriteType)))) {
         throw new Error(`"${marker.name}"의 ${event.type}.sprite 탄종이 올바르지 않습니다.`)
       }
       if (event.params.splitSprite !== undefined && !validSprite(event.params.splitSprite)) {

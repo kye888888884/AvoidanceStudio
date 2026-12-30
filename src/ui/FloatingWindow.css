@@ -1,0 +1,37 @@
+.floating-window-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+.floating-window {
+  position: absolute;
+  max-width: calc(100vw - 16px);
+  overflow: hidden;
+  border: 1px solid #4a6072;
+  border-radius: 8px;
+  background: #111827;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .55);
+  pointer-events: auto;
+}
+.floating-window-titlebar {
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 7px 0 10px;
+  border-bottom: 1px solid #344254;
+  background: linear-gradient(180deg, #263445, #1b2634);
+  color: #dbe7f3;
+  cursor: move;
+  user-select: none;
+}
+.floating-window-titlebar strong { font-size: 10px; }
+.floating-window-titlebar button {
+  width: 24px;
+  height: 24px;
+  border: 1px solid #67404b;
+  border-radius: 4px;
+  background: #3a252e;
+  color: #ffc0c8;
+  cursor: pointer;
+}

@@ -1,4 +1,4 @@
-.background-settings { margin: 0 0 14px; padding: 12px; border: 1px solid #30394a; border-radius: 6px; background: #1c2431; display: flex; flex-direction: column; gap: 10px; }
+.background-settings { margin: 0 0 8px; padding: 8px; border: 1px solid #30394a; border-radius: 6px; background: #1c2431; display: flex; flex-direction: column; gap: 6px; }
 .search-combobox { position: relative; }
 .search-combobox-options { position: absolute; z-index: 20; top: calc(100% + 3px); left: 0; right: 0; max-height: 180px; overflow-y: auto; padding: 3px; border: 1px solid #465367; border-radius: 4px; background: #111822; box-shadow: 0 8px 18px #0008; }
 .search-combobox-options button { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 6px; border: 0; border-radius: 3px; background: transparent; color: #cbd6e3; text-align: left; cursor: pointer; }
@@ -7,10 +7,14 @@
 .background-settings-title { display: flex; justify-content: space-between; align-items: center; color: #cbd6e3; font-size: 11px; }
 .background-settings-title small { color: #718096; font: 8px 'DM Mono', monospace; }
 .delete-marker-button { margin-left: auto; padding: 4px 7px; border: 1px solid #67404b; border-radius: 4px; background: #3a252e; color: #f0a2ad; font-size: 9px; white-space: nowrap; }.delete-marker-button:disabled { opacity: .4; cursor: not-allowed; }
-.marker-reset-settings, .event-class-settings { margin: 0 0 14px; padding: 11px 12px; border: 1px solid #30394a; border-radius: 6px; background: #1c2431; color: #cbd6e3; display: flex; flex-direction: column; gap: 8px; }.marker-reset-settings > strong, .event-class-settings > strong { font-size: 10px; }.marker-reset-settings > label { display: flex; align-items: center; gap: 7px; color: #aab6c6; font-size: 9px; }.marker-reset-settings input[type="checkbox"] { accent-color: #a7e8d6; }.marker-reset-settings > small { color: #758398; font-size: 8px; }.player-position-fields, .control-number-fields { display: flex; gap: 8px; }.player-position-fields label, .control-number-fields label, .event-control-card label { display: flex; flex: 1; flex-direction: column; gap: 4px; color: #9ba8ba; font-size: 8px; }.player-position-fields input, .event-control-card input, .event-control-card select { min-width: 0; width: 100%; height: 26px; padding: 0 6px; border: 1px solid #364153; border-radius: 4px; background: #141a25; color: #cbd6e3; font-size: 9px; }.event-control-card { display: flex; flex-direction: column; gap: 7px; padding: 9px; border: 1px solid #333e50; border-radius: 5px; background: #202735; }.event-control-card > label { width: 100%; }
+.marker-reset-settings, .event-class-settings { margin: 0 0 8px; padding: 8px; border: 1px solid #30394a; border-radius: 6px; background: #1c2431; color: #cbd6e3; display: flex; flex-direction: column; gap: 6px; }.marker-reset-settings > strong, .event-class-settings > strong { font-size: 10px; }.marker-reset-settings > label { display: flex; align-items: center; gap: 7px; color: #aab6c6; font-size: 9px; }.marker-reset-settings input[type="checkbox"] { accent-color: #a7e8d6; }.marker-reset-settings > small { color: #758398; font-size: 8px; }.player-position-fields, .control-number-fields { display: flex; gap: 6px; }.player-position-fields label, .control-number-fields label, .event-control-card label { display: flex; flex: 1; flex-direction: column; gap: 4px; color: #9ba8ba; font-size: 8px; }.player-position-fields input, .event-control-card input, .event-control-card select { min-width: 0; width: 100%; height: 26px; padding: 0 6px; border: 1px solid #364153; border-radius: 4px; background: #141a25; color: #cbd6e3; font-size: 9px; }.event-control-card { display: flex; flex-direction: column; gap: 5px; padding: 7px; border: 1px solid #333e50; border-radius: 5px; background: #202735; }.event-control-card > label { width: 100%; }
 .event-option-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.event-transform-options { display: flex; flex-direction: column; gap: 7px; padding: 8px; border: 1px solid #3b5f59; border-radius: 5px; background: #1d302f; }
+.event-transform-speed { display: flex; align-items: center; gap: 8px; }
+.event-transform-speed > .event-checkbox { flex: 0 0 auto; }
+.event-transform-speed > .randomizable-number-input { min-width: 0; flex: 1; grid-template-columns: minmax(0, 1fr) auto; }
 .event-control-card .event-checkbox { width: auto; flex: 0 1 auto; flex-direction: row; align-items: center; gap: 5px; padding: 4px 7px; border: 1px solid #3b4c5d; border-radius: 12px; background: #19232f; white-space: nowrap; }
-.event-control-card .event-checkbox input { width: 14px; height: 14px; flex: 0 0 14px; }
+.event-control-card .event-checkbox input[type="checkbox"] { width: 14px; height: 14px; flex: 0 0 14px; }
 .background-settings label { display: flex; flex-direction: column; gap: 5px; color: #9ba8ba; font-size: 9px; }
 .background-settings select { min-width: 0; height: 28px; padding: 0 7px; color: #cbd6e3; background: #141a25; border: 1px solid #364153; border-radius: 4px; font-size: 10px; }
 .background-color-row { display: flex; gap: 10px; }
@@ -30,8 +34,21 @@
 .advanced-physics-fields { padding: 7px; border: 1px solid #364153; border-radius: 4px; background: #19212d; }
 .advanced-physics-fields summary { color: #93a6bc; font-size: 9px; cursor: pointer; }
 .advanced-physics-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin-top: 8px; }
+.set-emitter-overrides { width: 100%; padding: 7px; border: 1px solid #364153; border-radius: 5px; background: #19212d; }
+.set-emitter-overrides > summary { color: #b6ecdc; font-size: 9px; font-weight: 600; cursor: pointer; list-style: none; }
+.set-emitter-overrides > summary::-webkit-details-marker { display: none; }
+.set-emitter-overrides > summary::after { content: '▸'; float: right; color: #91daca; }
+.set-emitter-overrides[open] > summary::after { content: '▾'; }
+.set-emitter-overrides .advanced-physics-grid { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+.set-emitter-overrides .advanced-physics-grid > .event-checkbox { min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 5px; padding: 6px; border-color: #344254; border-radius: 4px; background: #202a38; white-space: normal; }
+.set-emitter-overrides .set-emitter-override-toggle { display: flex; flex: none; flex-direction: row; align-items: center; gap: 5px; color: #aab8c8; font-size: 8px; }
+.set-emitter-overrides .set-emitter-override-toggle input { width: 13px; height: 13px; flex: 0 0 13px; margin: 0; accent-color: #a7e8d6; }
+.set-emitter-overrides fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.set-emitter-overrides fieldset:disabled { opacity: .48; }
+.set-emitter-overrides .set-emitter-spawn-override { width: 100%; margin-top: 7px; white-space: normal; }
+.set-emitter-overrides > select { margin-top: 5px; }
 .event-control-card .event-checkbox { flex-direction: row; align-items: center; }
-.event-control-card .event-checkbox input { width: 14px; height: 14px; flex: 0 0 14px; }
+.event-control-card .event-checkbox input[type="checkbox"] { width: 14px; height: 14px; flex: 0 0 14px; }
 .marker-name-input { width: min(100%, 260px); }
 .macro-test-button { align-self: flex-start; padding: 5px 8px; border: 1px solid #31566a; border-radius: 4px; background: #193344; color: #9bdcf6; font-size: 9px; cursor: pointer; }
 .event-list-heading { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 7px; color: #d3deeb; font-size: 10px; }
@@ -51,19 +68,32 @@
 .add-event-row select { min-width: 0; flex: 1; height: 26px; padding: 0 6px; border: 1px solid #364153; border-radius: 4px; background: #141a25; color: #cbd6e3; font-size: 9px; }
 .add-event-row button, .event-delete-button { border: 1px solid #3b4c5d; border-radius: 4px; background: #263345; color: #c9d8e8; font-size: 9px; cursor: pointer; }
 .add-event-row button { padding: 0 8px; }
-.event-control-card { position: relative; padding-top: 32px; }
+.event-control-card { position: relative; padding-top: 7px; }
+.event-control-card { transition: transform 180ms cubic-bezier(0.2, 0, 0, 1); }
+.event-control-card-dragging { position: relative; z-index: 30; box-shadow: 0 12px 28px #0009; border-color: #5eead4; }
+.event-list-dragging { user-select: none; }
+.event-control-summary { min-width: 0; display: flex; flex-direction: column; gap: 3px; padding: 2px 28px 5px 2px; color: #b6ecdc; cursor: pointer; list-style: none; }
+.event-drag-handle { position: absolute; top: 8px; left: 7px; z-index: 1; color: #8da3b4; font-size: 11px; line-height: 12px; letter-spacing: -3px; pointer-events: none; }
+.event-control-summary { cursor: grab; touch-action: none; }
+.event-control-summary-dragging { cursor: grabbing; }
+.event-control-summary { padding-left: 20px; }
+.event-control-summary::-webkit-details-marker { display: none; }
+.event-control-summary::after { position: absolute; top: 10px; right: 34px; content: '▸'; color: #91daca; font-size: 10px; }
+.event-control-card[open] > .event-control-summary::after { content: '▾'; }
+.event-control-summary strong { overflow: hidden; font-size: 9px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.event-control-summary small { overflow: hidden; color: #8799aa; font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
 .event-delete-button { position: absolute; top: 7px; right: 7px; width: 22px; height: 20px; color: #fda4af; }
 .emitter-source-linked { display: flex; flex-direction: column; gap: 5px; padding: 7px; border: 1px solid #3b5f59; border-radius: 4px; background: #1d302f; color: #a9e8d6; font-size: 8px; }
 .emitter-source-linked button { align-self: flex-start; padding: 4px 6px; border: 1px solid #456b64; border-radius: 4px; background: #263d3b; color: #b6ecdc; font-size: 8px; cursor: pointer; }
 .emitter-source-linked button:last-child { border-color: #465367; background: #263345; color: #c9d8e8; }
-.marker-color-settings { margin: 0 0 14px; padding: 11px 12px; border: 1px solid #30394a; border-radius: 6px; background: #1c2431; display: flex; flex-direction: column; gap: 9px; }
+.marker-color-settings { margin: 0 0 8px; padding: 8px; border: 1px solid #30394a; border-radius: 6px; background: #1c2431; display: flex; flex-direction: column; gap: 6px; }
 .marker-color-heading { display: flex; align-items: center; justify-content: space-between; color: #cbd6e3; font-size: 10px; }
 .marker-color-heading input[type="color"], .range-inspector-colors > input[type="color"] { width: 30px; height: 24px; padding: 2px; border: 1px solid #465367; border-radius: 4px; background: #141a25; cursor: pointer; }
 .marker-color-palette { display: flex; align-items: center; gap: 7px; }
 .marker-color-palette button, .range-color-swatches button { width: 17px; height: 17px; min-width: 17px; padding: 0; border: 1px solid #10141d; border-radius: 50%; box-shadow: 0 0 0 1px #576176; }
 .marker-color-palette button.active { outline: 2px solid #f8fafc; outline-offset: 2px; }
 .marker-color-palette button:disabled { opacity: .4; cursor: not-allowed; }
-.selected-markers { margin: 0 0 14px; padding: 11px; border: 1px solid #3a5660; border-radius: 6px; background: #192630; }
+.selected-markers { margin: 0 0 8px; padding: 8px; border: 1px solid #3a5660; border-radius: 6px; background: #192630; }
 .selected-markers-heading { display: block; margin-bottom: 8px; color: #b7e9dc; font: 9px 'DM Mono', monospace; }
 .selected-markers-list { max-height: 55vh; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; }
 .selected-marker-card { width: 100%; padding: 6px 7px; border: 1px solid #303e4d; border-radius: 4px; background: #202b38; color: #cbd6e3; text-align: left; }

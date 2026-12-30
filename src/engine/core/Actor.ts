@@ -5,6 +5,7 @@ import { createBehaviorModule } from './Modules'
 import type { BehaviorModuleInstance } from './Modules'
 import type { ActorWorld } from './ActorWorld'
 import { parseRgba, toRgbaString } from '../../utils/color'
+import { resolveNumberOrRange } from '../../types/randomRange'
 
 export interface ActorOptions {
   instanceId?: string
@@ -33,56 +34,56 @@ export interface ActorEmitterState {
 let actorSequence = 0
 
 export class Actor {
-  id: string
-  instanceId: string
-  tag: string
-  kind: ActorKind
-  collidable: boolean
-  isPlatform: boolean
-  keepAliveOffscreen: boolean
-  x: number
-  y: number
-  localX: number
-  localY: number
-  angle: number
-  speed: number
-  hspeed: number
-  vspeed: number
-  scale: number
-  scaleSpeed: number
-  minScale: number
-  maxScale: number
-  wiggleAmp: number
-  wiggleFreq: number
-  visualWiggleEnabled: boolean
-  wiggleSquash: boolean
-  renderScaleX: number
-  renderScaleY: number
-  followDirection: boolean
-  imageAngleOffset: number
-  imageAngle: number
-  imageAngleSpeed: number
-  renderAngleDeg: number
-  lastMoveDirectionDeg: number
-  lastMoveAngleDeg: number
-  tint: string
-  fillColor: string
-  outlineColor: string
-  sprite: BulletSpriteType | 'none'
-  width: number
-  height: number
+  id!: string
+  instanceId!: string
+  tag!: string
+  kind!: ActorKind
+  collidable!: boolean
+  isPlatform!: boolean
+  keepAliveOffscreen!: boolean
+  x!: number
+  y!: number
+  localX!: number
+  localY!: number
+  angle!: number
+  speed!: number
+  hspeed!: number
+  vspeed!: number
+  scale!: number
+  scaleSpeed!: number
+  minScale!: number
+  maxScale!: number
+  wiggleAmp!: number
+  wiggleFreq!: number
+  visualWiggleEnabled!: boolean
+  wiggleSquash!: boolean
+  renderScaleX!: number
+  renderScaleY!: number
+  followDirection!: boolean
+  imageAngleOffset!: number
+  imageAngle!: number
+  imageAngleSpeed!: number
+  renderAngleDeg!: number
+  lastMoveDirectionDeg!: number
+  lastMoveAngleDeg!: number
+  tint!: string
+  fillColor!: string
+  outlineColor!: string
+  sprite!: BulletSpriteType | 'none'
+  width!: number
+  height!: number
   ageTicks = 0
-  maxTicks: number
+  maxTicks!: number
   frozen = false
   alive = true
   parent: Actor | null = null
   children: Actor[] = []
-  modules: BehaviorModuleInstance[]
-  visible: boolean
-  legacyMirror: boolean
+  modules!: BehaviorModuleInstance[]
+  visible!: boolean
+  legacyMirror!: boolean
   ownerEmitterId?: string
   localAngle = 0
-  spinSpeedDeg: number
+  spinSpeedDeg!: number
   spinAngleDeg = 0
   parentId: string | null = null
   localRadius = 0
@@ -93,21 +94,61 @@ export class Actor {
   localOffsetRotateWithParent = true
   emittedOnceOnSpawn = false
   emitter?: EmitterConfig
-  emitterConfigs: EmitterConfig[]
-  emitterStates: ActorEmitterState[]
-  previousY: number
+  emitterConfigs!: EmitterConfig[]
+  emitterStates!: ActorEmitterState[]
+  emitterAccumAngles: number[] = []
+  emitterFiredCounts: number[] = []
+  attachOrbitSpeedDeg = 0
+  attachOffsetX = 0
+  attachOffsetY = 0
+  previousY!: number
+  prevX = 0
+  prevY = 0
+  prevW = 0
+  prevH = 0
+  tiledRender = true
+  zIndex = 0
+  blockTileTilesetId: string | null = null
+  blockTileX = 0
+  blockTileY = 0
+  blockTileSize = 32
+  blockTileStrip: Array<{ gx: number; gy: number; spriteId?: string }> = []
+  tileStrip: Array<{ gx: number; gy: number; spriteId?: string }> = []
+  prevTileStrip: Array<{ gx: number; gy: number; spriteId?: string }> | null = null
+  spriteFadeStartTick = -1
+  spriteFadeDurationTicks = 0
+  carryPlayer = false
+  pendingRemove = false
+  removeAfterTween = false
+  layoutGroupId: string | null = null
+  segmentKind: 'corner' | 'h_bar' | 'v_bar' | null = null
+  morphRemoveAtEnd = false
+  tweenActive = false
+  tweenStartTick = 0
+  tweenDurationTicks = 50
+  tweenEasing = 'easeInOutQuad'
+  tweenMask = 0
+  tweenStartX = 0
+  tweenEndX = 0
+  tweenStartY = 0
+  tweenEndY = 0
+  tweenStartW = 0
+  tweenEndW = 0
+  tweenStartH = 0
+  tweenEndH = 0
   dx = 0
   dy = 0
   active = true
   alpha = 1
   blinkPeriodTicks = 0
-  bounceEnabled: boolean
+  bounceEnabled!: boolean
   bounceCount = 0
-  bounceDelayTicks: number
-  maxBounces: number
-  bounceOnExhaust: 'pass_through' | 'destroy'
+  bounceDelayTicks!: number
+  maxBounces!: number
+  bounceOnExhaust!: 'pass_through' | 'destroy'
   bouncedThisTick = false
-  private previousX: number
+  despawnEmitted = false
+  private previousX!: number
 
   cloneActorState(): Record<string, unknown> {
     return {
@@ -127,7 +168,13 @@ export class Actor {
       ageTicks: this.ageTicks, maxTicks: this.maxTicks, frozen: this.frozen, alive: this.alive,
       visible: this.visible, legacyMirror: this.legacyMirror, ownerEmitterId: this.ownerEmitterId,
       localAngle: this.localAngle, emitter: this.emitter ? { ...this.emitter } : undefined,
+      emitterConfigs: this.emitterConfigs.map(config => ({ ...config })),
       emitterStates: this.emitterStates.map(state => ({ ...state })),
+      emitterAccumAngles: this.emitterAccumAngles ? [...this.emitterAccumAngles] : [],
+      emitterFiredCounts: this.emitterFiredCounts ? [...this.emitterFiredCounts] : [],
+      attachOrbitSpeedDeg: this.attachOrbitSpeedDeg,
+      attachOffsetX: this.attachOffsetX,
+      attachOffsetY: this.attachOffsetY,
       spinSpeedDeg: this.spinSpeedDeg, spinAngleDeg: this.spinAngleDeg,
       parentId: this.parentId, localRadius: this.localRadius, localAngleDeg: this.localAngleDeg,
       usesLocalOffset: this.usesLocalOffset, localOffsetX: this.localOffsetX,
@@ -137,11 +184,87 @@ export class Actor {
       blinkPeriodTicks: this.blinkPeriodTicks, bounceEnabled: this.bounceEnabled,
       bounceCount: this.bounceCount, bounceDelayTicks: this.bounceDelayTicks, maxBounces: this.maxBounces,
       bounceOnExhaust: this.bounceOnExhaust, bouncedThisTick: this.bouncedThisTick,
+      despawnEmitted: this.despawnEmitted,
       previousX: this.previousX,
+      prevX: this.prevX, prevY: this.prevY, prevW: this.prevW, prevH: this.prevH,
+      tiledRender: this.tiledRender, zIndex: this.zIndex,
+      blockTileTilesetId: this.blockTileTilesetId,
+      blockTileX: this.blockTileX, blockTileY: this.blockTileY,
+      blockTileSize: this.blockTileSize,
+      blockTileStrip: this.blockTileStrip.map(tile => ({ ...tile })),
+      tileStrip: this.tileStrip.map(tile => ({ ...tile })),
+      prevTileStrip: this.prevTileStrip
+        ? this.prevTileStrip.map(tile => ({ ...tile }))
+        : null,
+      spriteFadeStartTick: this.spriteFadeStartTick,
+      spriteFadeDurationTicks: this.spriteFadeDurationTicks,
+      carryPlayer: this.carryPlayer,
+      pendingRemove: this.pendingRemove,
+      removeAfterTween: this.removeAfterTween,
+      layoutGroupId: this.layoutGroupId,
+      segmentKind: this.segmentKind,
+      morphRemoveAtEnd: this.morphRemoveAtEnd,
+      tweenActive: this.tweenActive, tweenStartTick: this.tweenStartTick,
+      tweenDurationTicks: this.tweenDurationTicks, tweenEasing: this.tweenEasing,
+      tweenMask: this.tweenMask,
+      tweenStartX: this.tweenStartX, tweenEndX: this.tweenEndX,
+      tweenStartY: this.tweenStartY, tweenEndY: this.tweenEndY,
+      tweenStartW: this.tweenStartW, tweenEndW: this.tweenEndW,
+      tweenStartH: this.tweenStartH, tweenEndH: this.tweenEndH,
     }
   }
 
   constructor(blueprint: EntityBlueprint, x: number, y: number, options: ActorOptions = {}) {
+    this.applyBlueprint(blueprint, x, y, options)
+  }
+
+  reconfigure(blueprint: EntityBlueprint, x: number, y: number, options: ActorOptions = {}) {
+    const attachedParent = this.parent
+    const localX = this.localX
+    const localY = this.localY
+    this.applyBlueprint(blueprint, x, y, {
+      ...options,
+      instanceId: this.instanceId,
+      tag: this.tag,
+      legacyMirror: this.legacyMirror,
+      emitterId: this.ownerEmitterId,
+    })
+    if (attachedParent) {
+      this.localX = localX
+      this.localY = localY
+    }
+    this.emittedOnceOnSpawn = false
+    this.spinAngleDeg = 0
+    this.dx = 0
+    this.dy = 0
+    this.active = true
+    this.alpha = 1
+    this.tweenActive = false
+    this.tweenMask = 0
+  }
+
+  detachFromParent() {
+    if (this.parent) {
+      const siblings = this.parent.children
+      const index = siblings.indexOf(this)
+      if (index >= 0) siblings.splice(index, 1)
+    }
+    this.parent = null
+    this.parentId = null
+    this.localRadius = 0
+    this.localAngleDeg = 0
+    this.usesLocalOffset = false
+    this.localOffsetX = 0
+    this.localOffsetY = 0
+    this.localOffsetRotateWithParent = true
+    this.attachOrbitSpeedDeg = 0
+    this.attachOffsetX = 0
+    this.attachOffsetY = 0
+    this.localX = this.x
+    this.localY = this.y
+  }
+
+  private applyBlueprint(blueprint: EntityBlueprint, x: number, y: number, options: ActorOptions) {
     const flags = legacyObjectFlags(blueprint)
     const visual = normalizeBlueprintVisual(blueprint.visual)
     this.id = blueprint.id
@@ -150,6 +273,9 @@ export class Actor {
     this.kind = blueprint.kind ?? (flags.isPlatform ? 'platform' : blueprint.emitter || blueprint.emitters?.length ? 'emitter' : 'bullet')
     this.isPlatform = flags.isPlatform
     this.keepAliveOffscreen = blueprint.keepAliveOffscreen === true
+    this.alpha = typeof blueprint.alpha === 'number'
+      ? Math.max(0, Math.min(1, blueprint.alpha))
+      : 1
     this.x = x
     this.y = y
     this.localX = x
@@ -173,7 +299,9 @@ export class Actor {
     this.imageAngleOffset = visual.imageAngleOffset ?? 0
     this.imageAngle = typeof visual.imageAngle === 'number' ? visual.imageAngle : 0
     this.imageAngleSpeed = typeof visual.imageAngleSpeed === 'number' ? visual.imageAngleSpeed : 0
-    this.lastMoveDirectionDeg = options.angleOffset ?? 0
+    // The renderer passes this angle straight into Canvas. Physics angles
+    // stay counter-clockwise in angle and lastMoveAngleDeg.
+    this.lastMoveDirectionDeg = -(options.angleOffset ?? 0)
     this.lastMoveAngleDeg = options.angleOffset ?? 0
     this.renderAngleDeg = this.followDirection
       ? this.lastMoveDirectionDeg + this.imageAngleOffset
@@ -183,8 +311,17 @@ export class Actor {
     this.outlineColor = toRgbaString(parseRgba(visual.outlineColor ?? '') ?? { r: 0, g: 0, b: 0, a: 1 })
     this.sprite = visual.sprite ?? 'cherry'
     this.collidable = flags.collidable && this.sprite !== 'none'
-    this.width = visual.width ?? 12
-    this.height = visual.height ?? 12
+    this.width = blueprint.width ?? visual.width ?? (this.isPlatform ? 32 : 12)
+    this.height = blueprint.height ?? visual.height ?? (this.isPlatform ? 32 : 12)
+    this.tiledRender = blueprint.tiledRender !== false
+    this.zIndex = Number.isFinite(blueprint.zIndex) ? blueprint.zIndex! : 0
+    this.blockTileTilesetId = typeof blueprint.blockTileTilesetId === 'string'
+      ? blueprint.blockTileTilesetId : null
+    this.blockTileX = Number.isFinite(blueprint.blockTileX) ? blueprint.blockTileX! : 0
+    this.blockTileY = Number.isFinite(blueprint.blockTileY) ? blueprint.blockTileY! : 0
+    this.blockTileSize = Number.isFinite(blueprint.blockTileSize)
+      ? Math.max(1, blueprint.blockTileSize!) : 32
+    this.carryPlayer = blueprint.carryPlayer === true
     this.maxTicks = options.maxTicks ?? (typeof blueprint.maxTicks === 'number' ? blueprint.maxTicks : 0)
     this.visible = options.visible ?? visual.visible ?? true
     this.legacyMirror = options.legacyMirror ?? false
@@ -197,9 +334,15 @@ export class Actor {
       timerTicks: 0,
       emittedOnce: false,
     }))
+    this.emitterAccumAngles = this.emitterConfigs.map(() => 0)
+    this.emitterFiredCounts = this.emitterConfigs.map(() => 0)
     this.emitter = this.emitterConfigs[0]
     this.previousY = y
     this.previousX = x
+    this.prevX = x
+    this.prevY = y
+    this.prevW = this.width
+    this.prevH = this.height
     this.blinkPeriodTicks = blueprint.blinkPeriodTicks ?? 0
     this.bounceEnabled = blueprint.bounce?.enabled === true
     this.bounceDelayTicks = typeof blueprint.bounceDelayTicks === 'number'
@@ -226,6 +369,9 @@ export class Actor {
     child.localX = dx * Math.cos(radians) - dy * Math.sin(radians)
     child.localY = dx * Math.sin(radians) + dy * Math.cos(radians)
     child.localAngle = child.angle - this.angle
+    child.localRadius = Math.hypot(dx, dy)
+    child.localAngleDeg = Math.atan2(-dy, dx) * 180 / Math.PI - this.spinAngleDeg
+    child.parentId = this.instanceId
     child.parent = this
     this.children.push(child)
     return child
@@ -242,6 +388,61 @@ export class Actor {
     this.wiggleAmp = module.wiggleAmp ?? this.wiggleAmp
     this.wiggleFreq = module.wiggleFreq ?? this.wiggleFreq
     this.wiggleSquash = module.wiggleSquash ?? this.wiggleSquash
+  }
+
+  capturePreviousRect() {
+    this.prevX = this.x
+    this.prevY = this.y
+    this.prevW = this.width
+    this.prevH = this.height
+  }
+
+  startTween(startTick: number, durationTicks: number, easing: string, mask: number,
+    targets: { x?: { value: number; relative: boolean }; y?: { value: number; relative: boolean };
+      width?: { value: number; relative: boolean }; height?: { value: number; relative: boolean } }) {
+    this.tweenActive = true
+    this.tweenStartTick = startTick
+    this.tweenDurationTicks = Math.max(1, Math.floor(durationTicks))
+    this.tweenEasing = easing
+    this.tweenMask = mask
+    this.tweenStartX = this.x
+    this.tweenEndX = targets.x
+      ? targets.x.relative ? this.x + targets.x.value : targets.x.value
+      : this.x
+    this.tweenStartY = this.y
+    this.tweenEndY = targets.y
+      ? targets.y.relative ? this.y + targets.y.value : targets.y.value
+      : this.y
+    this.tweenStartW = this.width
+    this.tweenEndW = targets.width
+      ? targets.width.relative ? this.width + targets.width.value : targets.width.value
+      : this.width
+    this.tweenStartH = this.height
+    this.tweenEndH = targets.height
+      ? targets.height.relative ? this.height + targets.height.value : targets.height.value
+      : this.height
+  }
+
+  updateTween(currentTick: number) {
+    if (!this.tweenActive) return
+    const elapsed = Math.max(0, currentTick - this.tweenStartTick)
+    const raw = Math.min(1, elapsed / this.tweenDurationTicks)
+    let progress = raw
+    if (this.tweenEasing === 'easeInOutQuad') {
+      progress = raw < 0.5 ? 2 * raw * raw : 1 - Math.pow(-2 * raw + 2, 2) / 2
+    } else if (this.tweenEasing === 'easeOutCubic') {
+      progress = 1 - Math.pow(1 - raw, 3)
+    } else if (this.tweenEasing === 'easeInOutSine') {
+      progress = -(Math.cos(Math.PI * raw) - 1) / 2
+    }
+    if (this.tweenMask & 1) this.x = this.tweenStartX + (this.tweenEndX - this.tweenStartX) * progress
+    if (this.tweenMask & 2) this.y = this.tweenStartY + (this.tweenEndY - this.tweenStartY) * progress
+    if (this.tweenMask & 4) this.width = Math.max(0, this.tweenStartW + (this.tweenEndW - this.tweenStartW) * progress)
+    if (this.tweenMask & 8) this.height = Math.max(0, this.tweenStartH + (this.tweenEndH - this.tweenStartH) * progress)
+    if (raw >= 1) {
+      this.tweenActive = false
+      if (this.removeAfterTween || this.morphRemoveAtEnd) this.destroy()
+    }
   }
 
   step50fps(world: ActorWorld) {
@@ -306,7 +507,10 @@ export class Actor {
           : this.active ? 1 : 0.12
       }
     }
-    if (this.maxTicks > 0 && this.ageTicks >= this.maxTicks) this.destroy()
+    if (this.maxTicks > 0 && this.ageTicks >= this.maxTicks) {
+      world.emitOnDespawn(this)
+      this.destroy()
+    }
   }
 
   moveBy(dx: number, dy: number, world?: ActorWorld) {
@@ -367,31 +571,56 @@ export class Actor {
       const state = this.emitterStates[index]
       const config = this.emitterConfigs[index]
       if (!state.enabled || !config) continue
-      if (config.emitOnceOnSpawn) {
-        if (!state.emittedOnce) {
-          state.emittedOnce = true
-          world.emitFrom(this, state.id)
-        }
-        continue
-      }
+      const maxCount = Math.max(0, Math.round(config.emitCount ?? 0))
+      const firedCount = this.emitterFiredCounts[index] ?? 0
+      if (maxCount >= 1 && firedCount >= maxCount) continue
+      const startDelay = typeof config.startDelayTicks === 'number'
+        ? Math.max(0, Math.round(config.startDelayTicks))
+        : Math.max(0, Math.round(resolveNumberOrRange(config.startDelayTicks, 0, world.rng)))
+      if (this.ageTicks < startDelay) continue
       const intervalTicks = state.intervalTicksOverride ??
         (typeof config.intervalTicks === 'number' && config.intervalTicks > 0
           ? Math.max(1, Math.floor(config.intervalTicks)) : 10)
-      if (state.timerTicks % intervalTicks === 0) world.emitFrom(this, state.id)
-      state.timerTicks++
+      if (maxCount === 1) {
+        if (firedCount === 0) {
+          this.emitterFiredCounts[index] = 1
+          world.emitFrom(this, state.id)
+        }
+      } else if (maxCount === 0) {
+        if (state.timerTicks % intervalTicks === 0) world.emitFrom(this, state.id)
+        state.timerTicks++
+      } else if (state.timerTicks % intervalTicks === 0) {
+        this.emitterFiredCounts[index] = firedCount + 1
+        world.emitFrom(this, state.id)
+        state.timerTicks++
+      } else {
+        state.timerTicks++
+      }
     }
   }
 
   syncToAttachedParent(parent: Actor) {
     if (this.usesLocalOffset) {
-      const radians = (this.localOffsetRotateWithParent ? parent.spinAngleDeg : 0) * Math.PI / 180
+      if (!this.frozen && this.attachOrbitSpeedDeg !== 0) {
+        const orbitRadians = -this.attachOrbitSpeedDeg * Math.PI / 180
+        const orbitCos = Math.cos(orbitRadians)
+        const orbitSin = Math.sin(orbitRadians)
+        const nextOffsetX = this.localOffsetX * orbitCos - this.localOffsetY * orbitSin
+        const nextOffsetY = this.localOffsetX * orbitSin + this.localOffsetY * orbitCos
+        this.localOffsetX = nextOffsetX
+        this.localOffsetY = nextOffsetY
+        this.attachOffsetX = nextOffsetX
+        this.attachOffsetY = nextOffsetY
+      }
+      const radians = (this.localOffsetRotateWithParent ? -parent.spinAngleDeg : 0) * Math.PI / 180
       this.x = parent.x + this.localOffsetX * Math.cos(radians) - this.localOffsetY * Math.sin(radians)
       this.y = parent.y + this.localOffsetX * Math.sin(radians) + this.localOffsetY * Math.cos(radians)
       return
     }
+    if (!this.frozen) this.localAngleDeg += this.attachOrbitSpeedDeg
     const rad = (this.localAngleDeg + parent.spinAngleDeg) * Math.PI / 180
     this.x = parent.x + Math.cos(rad) * this.localRadius
-    this.y = parent.y + Math.sin(rad) * this.localRadius
+    this.y = parent.y - Math.sin(rad) * this.localRadius
   }
 
   private syncToParent() {

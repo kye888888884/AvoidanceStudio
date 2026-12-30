@@ -1,4 +1,4 @@
-export type NumberRange = { min: number; max: number }
+export type NumberRange = { min: number; max: number; random?: boolean }
 export type NumberOrRange = number | NumberRange
 
 export interface RangeRng {

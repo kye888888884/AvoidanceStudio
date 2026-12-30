@@ -41,7 +41,10 @@ class LinearInstance extends ModuleInstance<Extract<BehaviorModule, { type: 'Lin
       actor.hspeed *= ratio
       actor.vspeed *= ratio
     }
-    actor.moveBy(actor.hspeed, actor.vspeed, world)
+    // Gravity integrates the combined velocity after all Linear updates.
+    if (!actor.modules.some(item => item.definition.enabled !== false && item.definition.type === 'Gravity')) {
+      actor.moveBy(actor.hspeed, actor.vspeed, world)
+    }
     if (module.spinSpeed) actor.angle += module.spinSpeed
   }
 }
@@ -87,12 +90,12 @@ class OrbitInstance extends ModuleInstance<Extract<BehaviorModule, { type: 'Orbi
     }
     if (!this.initialized) {
       if (actor.parent && this.definition.startAngleDeg === undefined) {
-        this.angle = Math.atan2(actor.localY, actor.localX)
+        this.angle = Math.atan2(-actor.localY, actor.localX)
         this.radius = Math.hypot(actor.localX, actor.localY) || this.radius
       } else if (!actor.parent && this.definition.startAngleDeg === undefined) {
         const anchorX = this.definition.anchorX ?? world.width / 2
         const anchorY = this.definition.anchorY ?? world.height / 2
-        this.angle = Math.atan2(actor.y - anchorY, actor.x - anchorX)
+        this.angle = Math.atan2(-(actor.y - anchorY), actor.x - anchorX)
         this.radius = Math.hypot(actor.x - anchorX, actor.y - anchorY) || this.radius
       }
       this.initialized = true
@@ -101,11 +104,11 @@ class OrbitInstance extends ModuleInstance<Extract<BehaviorModule, { type: 'Orbi
     this.radius = Math.max(0, this.radius + (this.definition.radialSpeed ?? 0))
     if (actor.parent) {
       actor.localX = Math.cos(this.angle) * this.radius
-      actor.localY = Math.sin(this.angle) * this.radius
+      actor.localY = -Math.sin(this.angle) * this.radius
     } else {
       const anchorX = this.definition.anchorX ?? world.width / 2
       const anchorY = this.definition.anchorY ?? world.height / 2
-      actor.setPosition(anchorX + Math.cos(this.angle) * this.radius, anchorY + Math.sin(this.angle) * this.radius)
+      actor.setPosition(anchorX + Math.cos(this.angle) * this.radius, anchorY - Math.sin(this.angle) * this.radius)
     }
   }
 }
@@ -114,7 +117,7 @@ class WaveInstance extends ModuleInstance<Extract<BehaviorModule, { type: 'Wave'
   private previous = 0
 
   step(actor: Actor, world: ActorWorld) {
-    const direction = Math.atan2(actor.vspeed, actor.hspeed)
+    const direction = Math.atan2(-actor.vspeed, actor.hspeed)
     this.elapsed++
     const offset = Math.sin(this.elapsed * this.definition.frequency) * this.definition.amplitude
     const delta = offset - this.previous

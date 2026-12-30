@@ -3,7 +3,7 @@ import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, 
 import { createPortal } from 'react-dom'
 import type { AudioLoadStatus } from '../audio/AudioTimeline'
 import { DEFAULT_MARKER_COLOR, MARKER_COLOR_PALETTE } from '../types/timeline'
-import type { BlockSegment, EmitterTimelineSpan, TimelineMarker, TimelineRange } from '../types/timeline'
+import type { EmitterTimelineSpan, TimelineMarker, TimelineRange } from '../types/timeline'
 import type { AvoidanceEngine } from '../engine/AvoidanceEngine'
 
 interface WaveformTrackProps {
@@ -35,10 +35,6 @@ interface WaveformTrackProps {
   range: TimelineRange | null
   onRangeChange: (range: TimelineRange | null) => void
   onLoopRange: (range: TimelineRange | null) => void
-  blockSegments: BlockSegment[]
-  selectedBlockSegmentId: string
-  onSelectBlockSegment: (id: string) => void
-  onBlockSegmentChange: (segment: BlockSegment) => void
 }
 
 interface PointerGesture {
@@ -73,7 +69,6 @@ export function WaveformTrack({
   headerActions, peaks, audioDuration, duration, emitterSpans, current, isPlaying, engine, recentlyAddedMarkerId, markers, targetMarkerIds, selectedId, revealMarkerId, revealMarkerRequest, loadStatus,
   formatTime, onSeek, onMarker, onMarkerDragStart, onMarkerTimeChange, onMarkerDragEnd,
   onDeleteMarker, onDeleteRange, onMoveRange, onColorRange, range, onRangeChange, onLoopRange,
-  blockSegments, selectedBlockSegmentId, onSelectBlockSegment, onBlockSegmentChange,
 }: WaveformTrackProps) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const overviewCanvas = useRef<HTMLCanvasElement>(null)
@@ -81,7 +76,6 @@ export function WaveformTrack({
   const playheadRef = useRef<HTMLDivElement>(null)
   const layoutMetricsRef = useRef({ pxPerSec: 0, paddingLeft: TIMELINE_PADDING_X, durationSec: duration })
   const liveCurrent = useRef(current)
-  liveCurrent.current = current
   const overview = useRef<HTMLDivElement>(null)
   const gesture = useRef<PointerGesture | null>(null)
   const overviewGesture = useRef<OverviewGesture | null>(null)
@@ -90,7 +84,6 @@ export function WaveformTrack({
   const pointerInside = useRef(false)
   const markerDrag = useRef<{ id: string; pointerId: number } | null>(null)
   const suppressMarkerClick = useRef(false)
-  const segmentDrag = useRef<{ id: string; side: 'left' | 'right'; x: number; start: number; end: number } | null>(null)
   const [zoom, setZoom] = useState(1)
   const [scrollLeft, setScrollLeft] = useState(0)
   const [loopActive, setLoopActive] = useState(false)
@@ -120,12 +113,11 @@ export function WaveformTrack({
   const contentWidth = Math.max(1, axisBaseWidth * zoom + TIMELINE_PADDING_X * 2)
   const timeAxisWidth = Math.max(1, contentWidth - TIMELINE_PADDING_X * 2)
   const pxPerSec = timeAxisWidth / Math.max(1e-9, duration)
-  layoutMetricsRef.current = { pxPerSec, paddingLeft: TIMELINE_PADDING_X, durationSec: duration }
   const maxScroll = Math.max(0, contentWidth - trackWidth)
-  const timeToX = (timeSec: number, zoomLevel = zoom) => {
+  const timeToX = useCallback((timeSec: number, zoomLevel = zoom) => {
     const axisWidth = Math.max(1, axisBaseWidth * zoomLevel)
     return TIMELINE_PADDING_X + clamp(timeSec, 0, duration) / Math.max(1e-9, duration) * axisWidth
-  }
+  }, [axisBaseWidth, duration, zoom])
   const updatePlayhead = (timeSec: number) => {
     const { pxPerSec: latestPxPerSec, paddingLeft, durationSec } = layoutMetricsRef.current
     const time = Number.isFinite(timeSec) ? Math.max(0, Math.min(durationSec, timeSec)) : 0
@@ -141,6 +133,7 @@ export function WaveformTrack({
     return () => { unsubscribe() }
   }, [engine])
   useLayoutEffect(() => {
+    layoutMetricsRef.current = { pxPerSec, paddingLeft: TIMELINE_PADDING_X, durationSec: duration }
     updatePlayhead(engine ? engine.getCurrentTimeSec() : current)
   }, [current, pxPerSec, duration, engine])
   const timeToPercent = (timeSec: number) => `${timeToX(timeSec) / contentWidth * 100}%`
@@ -161,7 +154,7 @@ export function WaveformTrack({
       }
       return currentScroll
     })
-  }, [revealMarkerId, revealMarkerRequest, markers, duration, zoom, axisBaseWidth, maxScroll])
+  }, [revealMarkerId, revealMarkerRequest, markers, duration, timeToX, maxScroll])
   const visibleStart = duration > 0
     ? clamp((scrollLeft - TIMELINE_PADDING_X) / timeAxisWidth * duration, 0, duration)
     : 0
@@ -234,7 +227,7 @@ export function WaveformTrack({
       ctx.fillStyle = '#405064'
       ctx.fillRect(0, height / 2, width, 1)
     }
-  }, [peaks, audioDuration, duration, zoom, visibleStart, visibleEnd, contentWidth, timeAxisWidth, trackWidth])
+  }, [peaks, audioDuration, duration, zoom, visibleStart, visibleEnd, contentWidth, timeAxisWidth, trackWidth, timeToX])
 
   useEffect(() => {
     const ctx = overviewCanvas.current?.getContext('2d')
@@ -275,14 +268,14 @@ export function WaveformTrack({
       ctx.arc(x, height / 2, 2, 0, Math.PI * 2)
       ctx.fill()
     }
-  }, [peaks, duration, markers])
+  }, [peaks, duration, markers, overviewAxisWidth])
 
-  const xToTime = (clientX: number, element: HTMLDivElement, scroll = scrollLeft, zoomLevel = zoom) => {
+  const xToTime = useCallback((clientX: number, element: HTMLDivElement, scroll = scrollLeft, zoomLevel = zoom) => {
     const box = element.getBoundingClientRect()
     const axisWidth = Math.max(1, axisBaseWidth * zoomLevel)
     const contentX = clientX - box.left - element.clientLeft + scroll
     return clamp((contentX - TIMELINE_PADDING_X) / axisWidth * duration, 0, duration)
-  }
+  }, [axisBaseWidth, duration, scrollLeft, zoom])
   const positionFromClient = xToTime
   const seekFromRuler = (clientX: number) => {
     if (!overview.current || !track.current) return
@@ -296,7 +289,7 @@ export function WaveformTrack({
     const nextWidth = Math.max(1, node.clientWidth - TIMELINE_PADDING_X * 2) * next + TIMELINE_PADDING_X * 2
     setZoom(next)
     setScrollLeft(clamp(timeToX(anchoredTime, next) - localX, 0, Math.max(0, nextWidth - node.clientWidth)))
-  }, [axisBaseWidth, duration, scrollLeft, zoom])
+  }, [duration, timeToX, xToTime, zoom])
   const zoomBy = (factor: number) => {
     const node = track.current
     if (node) setZoomAt(zoom * factor, node.clientWidth / 2)
@@ -500,25 +493,11 @@ export function WaveformTrack({
     setHoverTip(null)
     setContextMenu({ marker, x: clamp(event.clientX, 0, window.innerWidth - 180), y: clamp(event.clientY, 0, window.innerHeight - 90) })
   }
-  const moveSegmentEdge = (event: ReactPointerEvent<HTMLSpanElement>) => {
-    const active = segmentDrag.current
-    if (!active || active.id !== event.currentTarget.dataset.segmentId) return
-    const delta = (event.clientX - active.x) / Math.max(1, timeAxisWidth) * duration
-    const ordered = [...blockSegments].sort((a, b) => a.startSec - b.startSec)
-    const index = ordered.findIndex(item => item.id === active.id)
-    const segment = ordered[index]
-    if (!segment) return
-    const min = active.side === 'left' ? ordered[index - 1]?.endSec ?? 0 : active.start
-    const max = active.side === 'left' ? active.end : ordered[index + 1]?.startSec ?? duration
-    const next = active.side === 'left'
-      ? { startSec: clamp(active.start + delta, min, active.end - 0.1) }
-      : { endSec: clamp(active.end + delta, active.start + 0.1, max) }
-    onBlockSegmentChange({ ...segment, ...next })
-  }
-
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.code !== 'Space' || !pointerInside.current) return
+      if (event.code !== 'Space' || !pointerInside.current || event.defaultPrevented ||
+          event.target instanceof HTMLElement && (event.target.isContentEditable ||
+            event.target.closest('input, textarea, select, [data-game-input="true"]'))) return
       spaceHeld.current = true
       event.preventDefault()
       event.stopPropagation()
@@ -667,34 +646,6 @@ export function WaveformTrack({
         <span className="waveform-spinner" aria-hidden="true" />
         <span>🎵 BGM 로딩 중입니다...</span>
       </div>}
-    </div>
-    <div className="block-lane" aria-label="블럭 레이아웃 트랙">
-      <span className="block-lane-label">🧱 블럭</span>
-      <div className="block-lane-viewport">
-        <div className="block-lane-content" style={{ width: `${contentWidth}px`, transform: `translateX(-${scrollLeft}px)` }}>
-          <div className="timeline-edge-gutter left" />
-          <div className="timeline-edge-gutter right" style={{ left: `${contentWidth - TIMELINE_PADDING_X}px` }} />
-          {blockSegments.map(segment => <div key={segment.id}
-            className={`block-segment-clip ${segment.id === selectedBlockSegmentId ? 'selected' : ''}`}
-            style={{ left: timeToPercent(segment.startSec), width: timeToPercentWidth(segment.startSec, segment.endSec) }}
-            title={`${segment.name} · ${segment.blocks.length}개 · ${formatTime(segment.startSec)}–${formatTime(segment.endSec)}`}
-            onClick={() => onSelectBlockSegment(segment.id)}>
-            <span className="block-segment-handle left" data-segment-id={segment.id}
-              onPointerDown={event => {
-                event.stopPropagation(); event.preventDefault()
-                segmentDrag.current = { id: segment.id, side: 'left', x: event.clientX, start: segment.startSec, end: segment.endSec }
-                event.currentTarget.setPointerCapture(event.pointerId)
-              }} onPointerMove={moveSegmentEdge} onPointerUp={() => { segmentDrag.current = null }} />
-            <span className="block-segment-name">{segment.name}</span><b>{segment.blocks.length}</b>
-            <span className="block-segment-handle right" data-segment-id={segment.id}
-              onPointerDown={event => {
-                event.stopPropagation(); event.preventDefault()
-                segmentDrag.current = { id: segment.id, side: 'right', x: event.clientX, start: segment.startSec, end: segment.endSec }
-                event.currentTarget.setPointerCapture(event.pointerId)
-              }} onPointerMove={moveSegmentEdge} onPointerUp={() => { segmentDrag.current = null }} />
-          </div>)}
-        </div>
-      </div>
     </div>
     {hoverTip && !contextMenu && createPortal(<div className="marker-tooltip" style={{
       left: clamp(hoverTip.x + 12, 8, Math.max(8, window.innerWidth - Math.min(320, Math.max(0, window.innerWidth - 16)) - 8)),

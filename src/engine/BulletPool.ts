@@ -6,8 +6,10 @@ import type { TimelineEventParams } from '../types/timeline'
 import type { BulletSpriteType } from '../types/timeline'
 import { velocityFromDirection } from './Physics'
 import { stepMotion50fps } from './Physics2D'
+import { SeededRng } from './SeededRng'
 
 interface Bullet {
+  readonly poolIndex: number
   x: number
   y: number
   baseX: number
@@ -211,7 +213,8 @@ export class BulletPool {
     tint: string
     material: PreparedCompositeSprite
   }>()
-  private bullets: Bullet[] = Array.from({ length: 6000 }, () => ({
+  private bullets: Bullet[] = Array.from({ length: 6000 }, (_, poolIndex) => ({
+    poolIndex,
     x: 0, y: 0, baseX: 0, baseY: 0, vx: 0, vy: 0, hspeed: 0, vspeed: 0, speed: 0, direction: 270,
     gravity: 0, gravityDirection: 270, friction: 0, angle: 0, active: false, keepAliveOffscreen: false,
     sprite: 'cherry', bulletClass: 'default',
@@ -222,6 +225,7 @@ export class BulletPool {
     polarOriginX: 0, polarOriginY: 0, behaviorSteps: [], behaviorStepIndex: 0,
   }))
   private despawnParticles: DespawnParticle[] = []
+  private readonly particleRng = new SeededRng()
   private cursor = 0
   private fullReported = false
   onFull: () => void = () => {}
@@ -231,10 +235,11 @@ export class BulletPool {
   createSnapshot() {
     return {
       active: [...this.activeBullets].map(bullet => ({
-        index: this.bullets.indexOf(bullet),
+        index: bullet.poolIndex,
         state: { ...bullet, behaviorSteps: [...bullet.behaviorSteps] },
       })),
       despawnParticles: this.despawnParticles.map(particle => ({ ...particle })),
+      particleRngState: this.particleRng.snapshot(),
       lasers: this.lasers.map(laser => ({ ...laser })),
       cursor: this.cursor,
       fullReported: this.fullReported,
@@ -250,6 +255,7 @@ export class BulletPool {
       this.activeBullets.add(bullet)
     }
     this.despawnParticles = snapshot.despawnParticles.map(particle => ({ ...particle }))
+    this.particleRng.restore(snapshot.particleRngState)
     this.lasers = snapshot.lasers.map(laser => ({ ...laser }))
     this.cursor = snapshot.cursor
     this.fullReported = snapshot.fullReported
@@ -269,6 +275,7 @@ export class BulletPool {
     this.activeBullets.clear()
     this.lasers = []
     this.despawnParticles = []
+    this.particleRng.restore(0x6d2b79f5)
     this.count = 0
     this.cursor = 0
     this.fullReported = false
@@ -283,7 +290,7 @@ export class BulletPool {
     const b = this.bullets[this.cursor]
     const directed = options.direction !== undefined
       ? velocityFromDirection(speed, options.direction)
-      : { vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed }
+      : { vx: Math.cos(angle) * speed, vy: -Math.sin(angle) * speed }
     b.x = x
     b.y = y
     b.vx = options.hspeed ?? directed.vx
@@ -356,14 +363,14 @@ export class BulletPool {
         bullet.active = false
         this.activeBullets.delete(bullet)
         this.count--
-        this.despawnParticles.push({ x: bullet.x, y: bullet.y, vx: (Math.random() - 0.5) * 1.8, vy: (Math.random() - 0.5) * 1.8, life: 12 })
+        this.despawnParticles.push({ x: bullet.x, y: bullet.y, vx: (this.particleRng.next() - 0.5) * 1.8, vy: (this.particleRng.next() - 0.5) * 1.8, life: 12 })
       } else if (action === 'aim_player') {
-        bullet.angle = Math.atan2(player.y + 10 - bullet.y, player.x - bullet.x)
+        bullet.angle = Math.atan2(-(player.y + 10 - bullet.y), player.x - bullet.x)
         const speed = typeof params.speed === 'number' && Number.isFinite(params.speed)
           ? Math.max(0, Math.min(100, params.speed))
           : Math.hypot(bullet.vx, bullet.vy)
         bullet.vx = Math.cos(bullet.angle) * speed
-        bullet.vy = Math.sin(bullet.angle) * speed
+        bullet.vy = -Math.sin(bullet.angle) * speed
         bullet.rotation = bullet.angle + Math.PI / 2
         this.syncMotion(bullet)
       } else if (action === 'accelerate') {
@@ -371,7 +378,7 @@ export class BulletPool {
         if (typeof params.speed === 'number' && Number.isFinite(params.speed)) {
           const speed = Math.max(0, Math.min(100, params.speed))
           bullet.vx = Math.cos(angle) * speed
-          bullet.vy = Math.sin(angle) * speed
+          bullet.vy = -Math.sin(angle) * speed
         }
         if (typeof params.accel === 'number' && Number.isFinite(params.accel)) bullet.accel = Math.max(-10, Math.min(10, params.accel))
         if (typeof params.curve === 'number' && Number.isFinite(params.curve)) bullet.curve = Math.max(-180, Math.min(180, params.curve))
@@ -443,10 +450,10 @@ export class BulletPool {
       stepMotion50fps(b, b.age, this.applyCurrentBehaviorStep, this.getCurrentMovementMode)
       const legacyOrbit = this.legacyOrbitThisTick
       if (b.accel || b.curve || b.gravity || b.friction) {
-        b.angle = Math.atan2(b.vy, b.vx)
+        b.angle = Math.atan2(-b.vy, b.vx)
         b.rotation = b.angle + Math.PI / 2
       }
-      const direction = Math.atan2(b.vy, b.vx)
+      const direction = Math.atan2(-b.vy, b.vx)
       if (b.waveAmp && b.waveFreq) {
         b.wavePhase += b.waveFreq
         const nextOffset = Math.sin(b.wavePhase) * b.waveAmp
@@ -464,7 +471,7 @@ export class BulletPool {
       if (legacyOrbit && b.orbitRadius !== undefined && b.orbitCenterX !== undefined && b.orbitCenterY !== undefined) {
         b.orbitAngle += b.orbitAngularSpeed * Math.PI / 180
         b.x = b.orbitCenterX + Math.cos(b.orbitAngle) * b.orbitRadius
-        b.y = b.orbitCenterY + Math.sin(b.orbitAngle) * b.orbitRadius
+        b.y = b.orbitCenterY - Math.sin(b.orbitAngle) * b.orbitRadius
         b.angle = b.orbitAngle + Math.PI / 2
         b.rotation = b.angle + Math.PI / 2
       }
@@ -488,7 +495,7 @@ export class BulletPool {
         }
         if (bounced) {
           b.bounceCount--
-          b.angle = Math.atan2(b.vy, b.vx)
+          b.angle = Math.atan2(-b.vy, b.vx)
           b.rotation = b.angle + Math.PI / 2
         }
       } else if (!b.bounceCount && b.orbitRadius === undefined && b.radialSpeed === 0 &&
@@ -571,6 +578,7 @@ export class BulletPool {
         if (isCherrySprite(b.sprite)) {
           let cached = this.spriteMaterials.get(b)
           if (!cached || cached.sprite !== b.sprite || cached.tint !== b.tint) {
+            cached = undefined
             const material = sprites.prepareCompositeSprite(b.sprite, options)
             if (material) {
               cached = { sprite: b.sprite, tint: b.tint, material }
@@ -726,18 +734,18 @@ export class BulletPool {
     if (step.speed !== undefined || step.angle !== undefined || hasTarget) {
       const speed = step.speed ?? Math.hypot(bullet.vx, bullet.vy)
       const angle = hasTarget
-        ? Math.atan2((step.targetY ?? bullet.y) - bullet.y, (step.targetX ?? bullet.x) - bullet.x)
+        ? Math.atan2(-((step.targetY ?? bullet.y) - bullet.y), (step.targetX ?? bullet.x) - bullet.x)
         : step.angle !== undefined ? step.angle * Math.PI / 180 : bullet.angle
       bullet.angle = angle
       bullet.vx = Math.cos(angle) * speed
-      bullet.vy = Math.sin(angle) * speed
+      bullet.vy = -Math.sin(angle) * speed
       bullet.rotation = angle + Math.PI / 2
     }
     if (step.direction !== undefined) {
       const velocity = velocityFromDirection(step.speed ?? Math.hypot(bullet.vx, bullet.vy), step.direction)
       bullet.vx = velocity.vx
       bullet.vy = velocity.vy
-      bullet.angle = Math.atan2(bullet.vy, bullet.vx)
+      bullet.angle = Math.atan2(-bullet.vy, bullet.vx)
       bullet.rotation = bullet.angle + Math.PI / 2
     }
     if (step.hspeed !== undefined) bullet.vx = step.hspeed

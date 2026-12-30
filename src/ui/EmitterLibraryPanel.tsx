@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { EmitterDefinition, EmitterPattern, TimelineMarker } from '../types/timeline'
 import './EmitterLibraryPanel.css'
 
@@ -54,14 +54,6 @@ export function EmitterLibraryPanel({
   definitions, markers, selectedMarker, selectedId, onSelect, onCreate, onUpdate, onPlace, onDuplicate, onDelete,
 }: EmitterLibraryPanelProps) {
   const selected = definitions.find(definition => definition.id === selectedId)
-  const [behaviorStepsText, setBehaviorStepsText] = useState('[]')
-  const [behaviorStepsError, setBehaviorStepsError] = useState('')
-
-  useEffect(() => {
-    setBehaviorStepsText(JSON.stringify(selected?.behaviorSteps ?? [], null, 2))
-    setBehaviorStepsError('')
-  }, [selected?.id, selected?.behaviorSteps])
-
   const updateNumber = (key: typeof numericFields[number]['key'], value: string) => {
     if (!selected) return
     if (value.trim() === '') {
@@ -71,18 +63,7 @@ export function EmitterLibraryPanel({
     const number = Number(value)
     if (Number.isFinite(number)) onUpdate({ ...selected, [key]: number })
   }
-  const applyBehaviorSteps = () => {
-    if (!selected) return
-    try {
-      const parsed: unknown = JSON.parse(behaviorStepsText)
-      if (!Array.isArray(parsed)) throw new Error('behaviorSteps는 배열이어야 합니다.')
-      onUpdate({ ...selected, behaviorSteps: parsed })
-      setBehaviorStepsError('')
-    } catch (reason) {
-      setBehaviorStepsError(reason instanceof Error ? reason.message : String(reason))
-    }
-  }
-  const useCount = (id: string) => markers.reduce((total, marker) =>
+  const countUses = (id: string) => markers.reduce((total, marker) =>
     total + marker.events.filter(event => event.type === 'spawn_emitter' && event.params.emitterDefId === id).length, 0)
 
   return <div className="emitter-library-panel">
@@ -101,7 +82,7 @@ export function EmitterLibraryPanel({
           <span className="emitter-definition-title">
             <i style={{ backgroundColor: definition.tint ?? '#ffffff' }} />
             <strong>{definition.name}</strong>
-            <small>사용 {useCount(definition.id)}회</small>
+            <small>사용 {countUses(definition.id)}회</small>
           </span>
           <span className="emitter-definition-summary" style={definition.badgeColor ? { color: definition.badgeColor } : undefined}>
             {definition.pattern} · {definition.count}발 · {definition.intervalTicks}tick
@@ -177,12 +158,7 @@ export function EmitterLibraryPanel({
           onChange={event => onUpdate({ ...selected, visible: event.target.checked })} />
         생성기 표시
       </label>
-      <label>behaviorSteps (JSON)
-        <textarea spellCheck={false} value={behaviorStepsText}
-          onChange={event => setBehaviorStepsText(event.target.value)} />
-      </label>
-      {behaviorStepsError && <p className="emitter-editor-error" role="alert">{behaviorStepsError}</p>}
-      <button className="emitter-apply-behavior" type="button" onClick={applyBehaviorSteps}>behaviorSteps 적용</button>
+      <BehaviorSteps key={JSON.stringify([selected.id, selected.behaviorSteps])} selected={selected} onUpdate={onUpdate} />
       <small>물리 속성은 50fps 틱마다 적용됩니다. 생성기 발사는 아래 배치 버튼으로 프리뷰에서 테스트할 수 있습니다.</small>
       <div className="emitter-library-actions">
         <button type="button" className="emitter-place-action" onClick={() => onPlace(selected)}>
@@ -194,4 +170,27 @@ export function EmitterLibraryPanel({
       <small className="emitter-place-target">대상 마커: {selectedMarker.name}</small>
     </section> : <div className="emitter-library-empty emitter-no-selection">생성기를 선택하거나 새로 만들어 주세요.</div>}
   </div>
+}
+
+function BehaviorSteps({ selected, onUpdate }: { selected: EmitterDefinition; onUpdate: EmitterLibraryPanelProps['onUpdate'] }) {
+  const [behaviorStepsText, setBehaviorStepsText] = useState(() => JSON.stringify(selected.behaviorSteps ?? [], null, 2))
+  const [behaviorStepsError, setBehaviorStepsError] = useState('')
+  const applyBehaviorSteps = () => {
+    try {
+      const parsed: unknown = JSON.parse(behaviorStepsText)
+      if (!Array.isArray(parsed)) throw new Error('behaviorSteps는 배열이어야 합니다.')
+      onUpdate({ ...selected, behaviorSteps: parsed })
+      setBehaviorStepsError('')
+    } catch (reason) {
+      setBehaviorStepsError(reason instanceof Error ? reason.message : String(reason))
+    }
+  }
+  return <>
+    <label>behaviorSteps (JSON)
+      <textarea spellCheck={false} value={behaviorStepsText}
+        onChange={event => setBehaviorStepsText(event.target.value)} />
+    </label>
+    {behaviorStepsError && <p className="emitter-editor-error" role="alert">{behaviorStepsError}</p>}
+    <button className="emitter-apply-behavior" type="button" onClick={applyBehaviorSteps}>behaviorSteps 적용</button>
+  </>
 }

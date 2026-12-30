@@ -50,6 +50,7 @@ export class VfxRenderer {
     player: Player,
     bpm: number,
     analysis: MusicAnalysis | null,
+    beatOffsetSec = 0,
   ) {
     const canvas = ctx.canvas
     const effect = (name: VfxEffectType) => this.effects.get(name)
@@ -66,7 +67,7 @@ export class VfxRenderer {
     if (spotlight) this.drawSpotlight(ctx, player, spotlight.intensity)
 
     const equalizer = effect('equalizer')
-    if (equalizer) this.drawEqualizer(ctx, frame, bpm, analysis, equalizer.intensity, equalizer.color)
+    if (equalizer) this.drawEqualizer(ctx, frame, bpm, analysis, equalizer.intensity, equalizer.color, beatOffsetSec)
 
     const invert = effect('invert')
     if (invert) {
@@ -154,6 +155,7 @@ export class VfxRenderer {
     analysis: MusicAnalysis | null,
     intensity: number,
     color?: string,
+    beatOffsetSec = 0,
   ) {
     const timeSec = frame / 50
     const section = analysis?.sections.find(item => timeSec >= item.startSec && timeSec < item.endSec)
@@ -161,7 +163,7 @@ export class VfxRenderer {
       const age = timeSec - item.timeSec
       return age >= 0 && age < 0.2 ? Math.max(strongest, item.strength * (1 - age / 0.2)) : strongest
     }, 0) ?? 0
-    const beatPulse = Math.max(0, Math.sin(timeSec * Math.PI * 2 * (bpm / 60))) ** 8
+    const beatPulse = Math.max(0, Math.cos((timeSec - beatOffsetSec) * Math.PI * 2 * (bpm / 60))) ** 8
     const energy = Math.max(section?.avgEnergy ?? 0, onset, beatPulse * 0.35)
     const bars = 48
     const barWidth = 800 / bars

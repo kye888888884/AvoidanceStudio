@@ -4,6 +4,8 @@ export interface PlatformSurface {
   id: string
   x: number
   y: number
+  previousX?: number
+  previousWidth?: number
   previousY: number
   width: number
   height: number
@@ -12,6 +14,7 @@ export interface PlatformSurface {
   active: boolean
   alpha: number
   color: string
+  carryPlayer?: boolean
 }
 
 interface Platform extends PlatformSurface {

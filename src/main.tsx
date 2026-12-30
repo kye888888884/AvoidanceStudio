@@ -1,11 +1,15 @@
-import { StrictMode } from 'react'
+import { lazy, StrictMode, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
-import App from './App.tsx'
-import SpriteEditor from './sprite/SpriteEditor.tsx'
+
+const Editor = document.querySelector('meta[name="avoidance-local"]')
+  ? lazy(() => import('./local/LocalStudio.tsx'))
+  : window.location.pathname.replace(/\/+$/, '') === '/sprite-bundle'
+  ? lazy(() => import('./sprite/SpriteEditor.tsx'))
+  : lazy(() => import('./App.tsx'))
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {window.location.pathname.replace(/\/+$/, '') === '/sprite-bundle' ? <SpriteEditor /> : <App />}
+    <Suspense fallback={null}><Editor /></Suspense>
   </StrictMode>,
 )

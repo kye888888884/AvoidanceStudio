@@ -29,6 +29,7 @@ export interface MusicSustain {
 export interface MusicAnalysis {
   bpm: number
   beatSec: number
+  beatConfidence: number
   beats: number[]
   downbeats: number[]
   sections: MusicSection[]
@@ -123,41 +124,52 @@ function getSpectrum(channels: Float32Array[], start: number, end: number, sampl
   return { bands, magnitudes }
 }
 
-function estimateBeat(envelope: number[], duration: number) {
-  const step = WINDOW_SEC
-  const minLag = Math.max(1, Math.floor(60 / 200 / step))
+function estimateBeat(envelope: number[], step: number) {
+  // Use a finer onset envelope than the 100 ms FFT windows. Quantizing to FFT
+  // windows would make the only choices near 140 BPM be 120 or 150 BPM.
+  const minLag = Math.ceil(60 / 200 / step)
   const maxLag = Math.min(Math.floor(60 / 80 / step), Math.floor(envelope.length / 2))
-  const novelty = envelope.map((value, index) => Math.max(0, value - (envelope[index - 1] ?? value)))
+  const novelty = envelope.map((value, index) => Math.max(0, value - (envelope[index - 1] ?? 0)))
   const mean = novelty.reduce((sum, value) => sum + value, 0) / Math.max(1, novelty.length)
   const centered = novelty.map(value => value - mean)
-  let bestLag = Math.round(60 / 120 / step), bestScore = -Infinity
-  for (let lag = minLag; lag <= maxLag; lag++) {
+  const scoreLag = (lag: number) => {
     let correlation = 0, leftEnergy = 0, rightEnergy = 0
-    for (let index = lag; index < centered.length; index++) {
-      const left = centered[index], right = centered[index - lag]
+    for (let i = lag; i < centered.length; i++) {
+      const left = centered[i], right = centered[i - lag]
       correlation += left * right
       leftEnergy += left * left
       rightEnergy += right * right
     }
-    const score = correlation / Math.sqrt(leftEnergy * rightEnergy + 1e-12)
-    if (score > bestScore) { bestScore = score; bestLag = lag }
+    return correlation / Math.sqrt(leftEnergy * rightEnergy + 1e-12)
   }
-  let beatSec = clamp(bestLag * step, 60 / 200, 60 / 80)
-  if (!Number.isFinite(bestScore) || bestScore < 0.02) beatSec = 0.5
+  let bestLag = 0, beatConfidence = 0
+  for (let lag = minLag; lag <= maxLag; lag++) {
+    const score = scoreLag(lag)
+    if (score > beatConfidence) { beatConfidence = score; bestLag = lag }
+  }
+  if (beatConfidence < 0.02) return { beatSec: 0.5, phase: 0, beatConfidence: 0 }
 
-  const phaseLimit = Math.min(beatSec, duration)
-  let phase = 0, phaseScore = -Infinity
-  const phaseStep = Math.max(0.01, Math.min(0.025, beatSec / 24))
-  for (let candidate = 0; candidate < phaseLimit; candidate += phaseStep) {
-    let score = 0, count = 0
-    for (let time = candidate; time < Math.min(duration, 20); time += beatSec) {
-      score += envelope[Math.min(envelope.length - 1, Math.floor(time / step))] ?? 0
-      count++
+  // Refine the lag over multiple periods so fractional frame errors do not accumulate.
+  let period = bestLag
+  for (let n = 2; n <= 32 && n * period < centered.length * 0.7; n *= 2) {
+    const center = Math.round(period * n)
+    let score = 0
+    for (let lag = center - 2; lag <= center + 2; lag++) {
+      const match = scoreLag(lag)
+      if (match > score) { score = match; period = lag / n }
     }
-    score /= Math.max(1, count)
+  }
+  const bpm = clamp(Math.round(60 / (period * step)), 80, 200)
+  const beatSec = 60 / bpm
+  let phase = 0, phaseScore = -Infinity
+  for (let candidate = 0; candidate < beatSec; candidate += step) {
+    let score = 0
+    for (let time = candidate; time < Math.min(envelope.length * step, 30); time += beatSec) {
+      score += novelty[Math.round(time / step)] ?? 0
+    }
     if (score > phaseScore) { phaseScore = score; phase = candidate }
   }
-  return { beatSec, phase }
+  return { beatSec, phase, beatConfidence }
 }
 
 function extractOnsets(windows: AnalysisWindow[]): MusicOnset[] {
@@ -311,6 +323,8 @@ export class MusicAnalyzer {
     let previousSpectrum: Float64Array | null = null
     const sampleCount = channels[0]?.length ?? 0
     const total = Math.ceil(sampleCount / hopSize)
+    const beatHop = Math.max(1, Math.round(sampleRate / 100))
+    const envelope = new Float64Array(Math.ceil(sampleCount / beatHop))
 
     for (let windowIndex = 0; windowIndex < total; windowIndex++) {
       if (options.signal?.aborted) throw new DOMException('음악 분석이 취소되었습니다.', 'AbortError')
@@ -319,7 +333,9 @@ export class MusicAnalyzer {
       let squares = 0, samples = 0
       for (const channel of channels) {
         for (let index = start; index < end; index++) {
-          squares += channel[index] * channel[index]
+          const power = channel[index] * channel[index]
+          squares += power
+          envelope[Math.floor(index / beatHop)] += power
           samples++
         }
       }
@@ -349,12 +365,13 @@ export class MusicAnalyzer {
 
     if (options.signal?.aborted) throw new DOMException('음악 분석이 취소되었습니다.', 'AbortError')
     options.onProgress?.(95, '박자·구간 계산')
-    const { beatSec, phase } = estimateBeat(windows.map(window => window.rms), duration)
+    const { beatSec, phase, beatConfidence } = estimateBeat(Array.from(envelope, Math.sqrt), beatHop / sampleRate)
     const beats: number[] = []
     for (let time = phase; time < duration; time += beatSec) beats.push(Math.round(time * 1000) / 1000)
     const analysis = {
       bpm: Math.round(60 / beatSec),
       beatSec,
+      beatConfidence,
       beats,
       downbeats: beats.filter((_, index) => index % 4 === 0),
       sections: extractSections(windows, duration),

@@ -5,6 +5,7 @@ import { createServer } from 'vite'
 let server, SpriteManager
 const loadedUrls = []
 const originalImage = globalThis.Image
+const originalStorageDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
 
 class FakeImage {
   naturalWidth = 0
@@ -23,12 +24,20 @@ class FakeImage {
 
 before(async () => {
   globalThis.Image = FakeImage
-  server = await createServer({ logLevel: 'silent', server: { middlewareMode: true }, appType: 'custom' })
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: undefined })
+  server = await createServer({
+    configFile: false,
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
+    optimizeDeps: { noDiscovery: true },
+    appType: 'custom',
+  })
   ;({ SpriteManager } = await server.ssrLoadModule('/src/engine/SpriteManager.ts'))
 })
 
 after(async () => {
   await server.close()
+  if (originalStorageDescriptor) Object.defineProperty(globalThis, 'localStorage', originalStorageDescriptor)
+  else delete globalThis.localStorage
   if (originalImage === undefined) delete globalThis.Image
   else globalThis.Image = originalImage
 })
@@ -45,7 +54,11 @@ test('preloads registered sprite strips and maps legacy cherry IDs to the white 
   assert.equal(sprites.getFrameCount('sprCherry'), 2)
   assert.equal(loadedUrls.includes('/assets/sprites/sprCherry_strip2.png'), true)
   assert.equal(loadedUrls.includes('/assets/sprites/sprCherryOulined_strip2.png'), true)
-  assert.equal(loadedUrls.length, 8)
+  for (const name of ['sprPlayerIdle_strip4', 'sprPlayerRun_strip4', 'sprPlayerJump_strip2',
+    'sprPlayerFall_strip2', 'sprBullet_strip2', 'sprBlood_strip3']) {
+    assert.ok(loadedUrls.includes(`/assets/sprites/${name}.png`))
+  }
+  assert.equal(new Set(loadedUrls).size, loadedUrls.length, 'each discovered sheet loads only once')
   assert.ok(loadedUrls.every(url => url.startsWith('/assets/sprites/')))
 })
 
@@ -186,4 +199,35 @@ test('auto-fits the union of visible pixels across all strip frames', async () =
     if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument)
     else delete globalThis.document
   }
+})
+
+test('preloaded sheet labels cannot break saving an edited sprite mask', async () => {
+  const sprites = new SpriteManager()
+  await sprites.ready
+  sprites.setMask('cherry', { ...sprites.getMask('cherry'), originX: 3 })
+  const { sanitizeProjectForSave } = await server.ssrLoadModule('/src/storage/ProjectStorage.ts')
+  const { demoTimeline } = await server.ssrLoadModule('/src/presets/demoTimeline.ts')
+  const saved = sanitizeProjectForSave({ ...demoTimeline, spriteMasks: sprites.getMasks() })
+  assert.equal(saved.spriteMasks.cherry.originX, 3)
+  assert.ok(saved.spriteMasks.player_jump)
+})
+
+test('switching projects restores missing mask defaults and invalidates cached origins', async t => {
+  const sprites = new SpriteManager({})
+  t.mock.method(sprites, 'getCompositeSpriteFrame', () => ({}))
+  await sprites.ready
+  const base = sprites.getMasks()
+  const material = sprites.prepareCompositeSprite('cherry')
+  assert.equal(material.originX, base.cherry.originX)
+  sprites.setMask('cherry', { ...base.cherry, originX: 3 })
+  assert.equal(sprites.prepareCompositeSprite('cherry').originX, 3)
+  let left
+  const ctx = { globalAlpha: 1, drawImage: (_, x) => { left = x } }
+  sprites.drawPreparedComposite(ctx, material, 100, 0, 0, {}, {})
+  assert.equal(left, 97)
+  sprites.applyMasks({ player_idle: { ...base.player_idle, originY: 0 } })
+  assert.equal(sprites.getMask('player_idle').originY, 0)
+  assert.equal(sprites.prepareCompositeSprite('cherry').originX, base.cherry.originX)
+  sprites.applyMasks({})
+  assert.deepEqual(sprites.getMasks(), base)
 })

@@ -64,11 +64,6 @@ export function getBlueprintReferences(project: TimelineProject, blueprintId: st
     }
   }
 
-  for (const segment of project.blockSegments ?? []) {
-    if (segment.blocks.some(block => (block as typeof block & { blueprintId?: string }).blueprintId === blueprintId)) {
-      references.push({ type: 'block', label: `블럭 구간 [${segment.name}]`, detail: '블럭 배치' })
-    }
-  }
 
   return references
 }

@@ -95,6 +95,66 @@ export class Player {
     this.graceTicks = Math.max(0, Math.round(graceTicks))
   }
 
+  applyMovingBlockPhysics(platforms: PlatformSurface[]) {
+    for (const platform of platforms) {
+      if (!platform.active || (Math.abs(platform.dx) < 1e-4 && Math.abs(platform.dy) < 1e-4)) continue
+      const prevLeft = platform.previousX ?? platform.x - platform.dx
+      const prevTop = platform.previousY
+      const prevRight = prevLeft + (platform.previousWidth ?? platform.width)
+      const left = platform.x
+      const top = platform.y
+      const right = left + platform.width
+      const bottom = top + platform.height
+      const playerLeft = this.x - 5.5
+      const playerRight = this.x + 5.5
+      const playerBottom = this.y + 21
+
+      const wasOnTop = playerBottom >= prevTop - 1 && playerBottom <= prevTop + 4 &&
+        playerRight > prevLeft && playerLeft < prevRight
+      if (wasOnTop && platform.carryPlayer === true) {
+        // update() already translates a player standing on this same surface.
+        if (this.standingPlatformId === platform.id) continue
+        const previousWidth = platform.previousWidth ?? prevRight - prevLeft
+        const previousCenterX = prevLeft + previousWidth / 2
+        const currentCenterX = left + platform.width / 2
+        this.x += currentCenterX - previousCenterX
+        this.y += platform.dy
+      }
+
+      const pushedLeft = this.x - 5.5
+      const pushedRight = this.x + 5.5
+      const pushedTop = this.y
+      const pushedBottom = this.y + 21
+      if (pushedRight <= left || pushedLeft >= right || pushedBottom <= top || pushedTop >= bottom) continue
+
+      if (platform.dy > 0 && this.y + 21 <= bottom) {
+        this.y = bottom
+        this.vy = Math.max(0, this.vy)
+        continue
+      }
+      if (platform.dy < 0 && this.y >= top) {
+        this.y = top - 21
+        this.vy = Math.min(0, this.vy)
+        continue
+      }
+      if (platform.dx > 0) {
+        this.x = right + 5.5
+      } else if (platform.dx < 0) {
+        this.x = left - 5.5
+      } else {
+        const fromLeft = pushedRight - left
+        const fromRight = right - pushedLeft
+        const fromTop = pushedBottom - top
+        const fromBottom = bottom - pushedTop
+        const minimum = Math.min(fromLeft, fromRight, fromTop, fromBottom)
+        if (minimum === fromLeft) this.x = left - 5.5
+        else if (minimum === fromRight) this.x = right + 5.5
+        else if (minimum === fromTop) this.y = top - 21
+        else this.y = bottom
+      }
+    }
+  }
+
   update(keys: Set<string>, platforms: PlatformSurface[] = [], infiniteJump = false): JumpSound | null {
     if (this.dead) {
       let particleWrite = 0
@@ -123,9 +183,14 @@ export class Player {
     if (this.standingPlatformId) {
       const standing = platforms.find(platform => platform.id === this.standingPlatformId && platform.active)
       if (standing) {
-        this.x = Math.max(6, Math.min(794, this.x + standing.dx))
-        this.y += standing.dy
-        carriedDy = standing.dy
+        if (standing.carryPlayer === true) {
+          const previousWidth = standing.previousWidth ?? standing.width
+          const previousCenterX = (standing.previousX ?? standing.x - standing.dx) + previousWidth / 2
+          const currentCenterX = standing.x + standing.width / 2
+          this.x = Math.max(6, Math.min(794, this.x + currentCenterX - previousCenterX))
+          this.y += standing.dy
+          carriedDy = standing.dy
+        }
       } else {
         this.standingPlatformId = null
       }
@@ -216,7 +281,7 @@ export class Player {
     for (let i = 0; i < 24; i++) {
       const angle = i * Math.PI * 2 / 24
       const speed = 1.5 + (i % 5) * 0.65
-      this.particles.push({ x: this.x, y: this.y + 10, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - 1, life: 32 + i % 12, frame: Math.floor(Math.random() * 3) })
+      this.particles.push({ x: this.x, y: this.y + 10, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - 1, life: 32 + i % 12, frame: i % 3 })
     }
   }
 

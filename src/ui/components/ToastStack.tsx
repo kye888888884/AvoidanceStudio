@@ -11,6 +11,7 @@ export interface ToastItem {
 interface ToastStackProps {
   toasts: ToastItem[]
   onDismiss: (id: string) => void
+  onCopy: (message: string) => void
 }
 
 const icons: Record<ToastType, string> = {
@@ -20,7 +21,7 @@ const icons: Record<ToastType, string> = {
   error: '✕',
 }
 
-export function ToastStack({ toasts, onDismiss }: ToastStackProps) {
+export function ToastStack({ toasts, onDismiss, onCopy }: ToastStackProps) {
   const [pausedIds, setPausedIds] = useState<Set<string>>(() => new Set())
   const timers = useRef(new Map<string, {
     timer: ReturnType<typeof setTimeout>
@@ -53,7 +54,10 @@ export function ToastStack({ toasts, onDismiss }: ToastStackProps) {
 
   return <div className="toast-stack" aria-live="polite">
     {toasts.map(toast => <button key={toast.id} type="button"
-      className={`toast-item toast-${toast.type}`} onClick={() => onDismiss(toast.id)}
+      className={`toast-item toast-${toast.type}`} onClick={() => {
+        onCopy(toast.message)
+        onDismiss(toast.id)
+      }}
       onMouseEnter={() => {
         const entry = timers.current.get(toast.id)
         if (entry) {

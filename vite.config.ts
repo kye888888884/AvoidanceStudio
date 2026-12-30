@@ -11,6 +11,8 @@ import { open, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } 
 import { basename, extname, join, resolve, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
+import { StorageQueue } from './src/storage/StorageQueue.ts'
+import { validateProject } from './src/types/timeline.ts'
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024
 const MAX_GEMINI_BODY_BYTES = 22 * 1024 * 1024
@@ -22,6 +24,7 @@ const DEFAULT_MODEL = 'gemini-3.1-flash-lite-preview'
 const execFile = promisify(execFileCallback)
 const requestWindows = new Map<string, { startedAt: number; count: number }>()
 const STORAGE_ROOT = resolve(process.cwd(), 'data', 'users')
+const storageRequests = new StorageQueue()
 const AUDIO_EXTENSIONS = new Set(['.mp3', '.ogg', '.wav', '.m4a', '.webm', '.opus'])
 const AUDIO_CONTENT_TYPES: Record<string, string> = {
   '.mp3': 'audio/mpeg',
@@ -123,8 +126,12 @@ async function readBackgroundCatalog(directory: string): Promise<StoredBackgroun
 async function writeBackgroundCatalog(directory: string, assets: StoredBackgroundAsset[]) {
   await mkdir(directory, { recursive: true })
   const temporary = join(directory, `.catalog-${randomUUID()}.tmp`)
-  await writeFile(temporary, JSON.stringify(assets), { encoding: 'utf8', flag: 'wx' })
-  await rename(temporary, join(directory, 'catalog.json'))
+  try {
+    await writeFile(temporary, JSON.stringify(assets), { encoding: 'utf8', flag: 'wx', flush: true })
+    await rename(temporary, join(directory, 'catalog.json'))
+  } finally {
+    await rm(temporary, { force: true })
+  }
 }
 
 async function writeBackgroundBody(request: IncomingMessage, temporary: string) {
@@ -204,79 +211,84 @@ async function handleBackgroundStorageApi(request: IncomingMessage, response: Se
   const directory = backgroundDirectory(user)
 
   try {
-    if (url.pathname === '/api/storage/backgrounds' && request.method === 'GET') {
-      sendJson(response, 200, { assets: await readBackgroundCatalog(directory) })
-      return
-    }
-    if (url.pathname === '/api/storage/backgrounds' && request.method === 'POST') {
-      const originalName = url.searchParams.get('name') ?? ''
-      const extension = extname(basename(originalName)).toLowerCase()
-      if (!BACKGROUND_EXTENSIONS.has(extension)) throw httpError('배경 이미지 형식은 PNG, JPG, JPEG, WEBP만 지원합니다.', 415)
-      const stem = basename(originalName, extension).normalize('NFKD').toLowerCase()
-      const slug = stem.replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 48) || 'background'
-      const assets = await readBackgroundCatalog(directory)
-      let id = `bg_${slug}`
-      let suffix = 2
-      while (assets.some(asset => asset.id === id)) id = `bg_${slug}_${suffix++}`
-      const filename = `${id}${extension}`
-      const temporary = join(directory, `.image-${randomUUID()}.tmp`)
-      await mkdir(directory, { recursive: true })
-      try {
-        await writeBackgroundBody(request, temporary)
-        const dimensions = imageDimensions(await readFile(temporary), extension)
-        if (dimensions.width <= 0 || dimensions.height <= 0 || dimensions.width > 32768 || dimensions.height > 32768) {
-          throw httpError('배경 이미지 해상도가 올바르지 않습니다.', 400)
-        }
-        await rename(temporary, join(directory, filename))
-        const asset: StoredBackgroundAsset = {
-          id,
-          gmName: id,
-          filename,
-          ...dimensions,
-          createdAt: new Date().toISOString(),
-        }
-        await writeBackgroundCatalog(directory, [...assets, asset])
-        sendJson(response, 201, { asset })
-      } catch (error) {
-        await rm(temporary, { force: true })
-        throw error
+    await storageRequests.run(directory, async () => {
+      if (url.pathname === '/api/storage/backgrounds' && request.method === 'GET') {
+        sendJson(response, 200, { assets: await readBackgroundCatalog(directory) })
+        return
       }
-      return
-    }
+      if (url.pathname === '/api/storage/backgrounds' && request.method === 'POST') {
+        const originalName = url.searchParams.get('name') ?? ''
+        const extension = extname(basename(originalName)).toLowerCase()
+        if (!BACKGROUND_EXTENSIONS.has(extension)) throw httpError('배경 이미지 형식은 PNG, JPG, JPEG, WEBP만 지원합니다.', 415)
+        const stem = basename(originalName, extension).normalize('NFKD').toLowerCase()
+        const slug = stem.replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 48) || 'background'
+        const assets = await readBackgroundCatalog(directory)
+        let id = `bg_${slug}`
+        let suffix = 2
+        while (assets.some(asset => asset.id === id)) id = `bg_${slug}_${suffix++}`
+        const filename = `${id}${extension}`
+        const temporary = join(directory, `.image-${randomUUID()}.tmp`)
+        await mkdir(directory, { recursive: true })
+        try {
+          await writeBackgroundBody(request, temporary)
+          const dimensions = imageDimensions(await readFile(temporary), extension)
+          if (dimensions.width <= 0 || dimensions.height <= 0 || dimensions.width > 32768 || dimensions.height > 32768) {
+            throw httpError('배경 이미지 해상도가 올바르지 않습니다.', 400)
+          }
+          await rename(temporary, join(directory, filename))
+          const asset: StoredBackgroundAsset = {
+            id,
+            gmName: id,
+            filename,
+            ...dimensions,
+            createdAt: new Date().toISOString(),
+          }
+          await writeBackgroundCatalog(directory, [...assets, asset])
+          sendJson(response, 201, { asset })
+        } catch (error) {
+          await rm(temporary, { force: true })
+          throw error
+        }
+        return
+      }
 
-    const fileMatch = url.pathname.match(/^\/api\/storage\/backgrounds\/([^/]+)\/file$/)
-    const assetMatch = url.pathname.match(/^\/api\/storage\/backgrounds\/([^/]+)$/)
-    if (fileMatch && request.method === 'GET') {
-      const id = decodeURIComponent(fileMatch[1])
-      if (!isBackgroundId(id)) throw httpError('배경 ID 형식이 올바르지 않습니다.', 400)
-      const asset = (await readBackgroundCatalog(directory)).find(item => item.id === id)
-      if (!asset) throw httpError('배경 에셋을 찾을 수 없습니다.', 404)
-      const extension = extname(asset.filename).toLowerCase()
-      if (!BACKGROUND_EXTENSIONS.has(extension) || basename(asset.filename) !== asset.filename) {
-        throw httpError('배경 파일 정보가 올바르지 않습니다.', 500)
+      const fileMatch = url.pathname.match(/^\/api\/storage\/backgrounds\/([^/]+)\/file$/)
+      const assetMatch = url.pathname.match(/^\/api\/storage\/backgrounds\/([^/]+)$/)
+      if (fileMatch && request.method === 'GET') {
+        const id = decodeURIComponent(fileMatch[1])
+        if (!isBackgroundId(id)) throw httpError('배경 ID 형식이 올바르지 않습니다.', 400)
+        const asset = (await readBackgroundCatalog(directory)).find(item => item.id === id)
+        if (!asset) throw httpError('배경 에셋을 찾을 수 없습니다.', 404)
+        const extension = extname(asset.filename).toLowerCase()
+        if (!BACKGROUND_EXTENSIONS.has(extension) || basename(asset.filename) !== asset.filename) {
+          throw httpError('배경 파일 정보가 올바르지 않습니다.', 500)
+        }
+        const stream = createReadStream(join(directory, asset.filename))
+        stream.on('error', error => {
+          if (!response.headersSent) sendJson(response, isRecord(error) && error.code === 'ENOENT' ? 404 : 500, { error: '배경 이미지를 읽을 수 없습니다.' })
+          else response.destroy(error)
+        })
+        response.statusCode = 200
+        response.setHeader('Content-Type', BACKGROUND_CONTENT_TYPES[extension])
+        stream.pipe(response)
+        return
       }
-      const stream = createReadStream(join(directory, asset.filename))
-      stream.on('error', error => {
-        if (!response.headersSent) sendJson(response, isRecord(error) && error.code === 'ENOENT' ? 404 : 500, { error: '배경 이미지를 읽을 수 없습니다.' })
-        else response.destroy(error)
-      })
-      response.statusCode = 200
-      response.setHeader('Content-Type', BACKGROUND_CONTENT_TYPES[extension])
-      stream.pipe(response)
-      return
-    }
-    if (assetMatch && request.method === 'DELETE') {
-      const id = decodeURIComponent(assetMatch[1])
-      if (!isBackgroundId(id)) throw httpError('배경 ID 형식이 올바르지 않습니다.', 400)
-      const assets = await readBackgroundCatalog(directory)
-      const asset = assets.find(item => item.id === id)
-      if (!asset) throw httpError('배경 에셋을 찾을 수 없습니다.', 404)
-      await rm(join(directory, asset.filename), { force: true })
-      await writeBackgroundCatalog(directory, assets.filter(item => item.id !== id))
-      sendJson(response, 200, { deleted: id })
-      return
-    }
-    sendJson(response, 405, { error: '배경 에셋에는 GET, POST 또는 DELETE 요청만 허용됩니다.' })
+      if (assetMatch && request.method === 'DELETE') {
+        const id = decodeURIComponent(assetMatch[1])
+        if (!isBackgroundId(id)) throw httpError('배경 ID 형식이 올바르지 않습니다.', 400)
+        const assets = await readBackgroundCatalog(directory)
+        const asset = assets.find(item => item.id === id)
+        if (!asset) throw httpError('배경 에셋을 찾을 수 없습니다.', 404)
+        if (basename(asset.filename) !== asset.filename || !BACKGROUND_EXTENSIONS.has(extname(asset.filename).toLowerCase())) {
+          throw httpError('배경 파일 정보가 올바르지 않습니다.', 500)
+        }
+        await writeBackgroundCatalog(directory, assets.filter(item => item.id !== id))
+        await rm(join(directory, asset.filename), { force: true })
+        sendJson(response, 200, { deleted: id })
+        return
+      }
+      sendJson(response, 405, { error: '배경 에셋에는 GET, POST 또는 DELETE 요청만 허용됩니다.' })
+    })
   } catch (error) {
     const status = isRecord(error) && typeof error.status === 'number' ? error.status : 500
     if (status >= 500) console.error('[background-storage-api]', error)
@@ -285,7 +297,7 @@ async function handleBackgroundStorageApi(request: IncomingMessage, response: Se
 }
 
 function isAudioFilename(value: unknown): value is string {
-  return typeof value === 'string' && /^bgm\.(mp3|ogg|wav|m4a|webm|opus)$/.test(value)
+  return typeof value === 'string' && /^bgm(?:-[a-f0-9]{32})?\.(mp3|ogg|wav|m4a|webm|opus)$/.test(value)
 }
 
 async function readProjectFile(directory: string): Promise<Record<string, unknown>> {
@@ -299,11 +311,27 @@ async function readProjectFile(directory: string): Promise<Record<string, unknow
   }
 }
 
+// Checked inside the per-project queue, immediately before changing the file.
+// Old clients without a revision can still import/create version 1 projects.
+function requireCurrentRevision(request: IncomingMessage, project: Record<string, unknown>) {
+  const expected = request.headers['x-project-revision']
+  if (expected === undefined) return
+  if (project.version !== 1 || expected !== (project.updatedAt || 'legacy')) {
+    request.resume()
+    throw httpError('저장본이 다른 곳에서 변경되었거나 삭제됐습니다. 현재 편집본을 JSON으로 내보낸 뒤 새로고침해 주세요.', 409)
+  }
+}
+
+function nextRevision(project: Record<string, unknown>) {
+  const previous = typeof project.updatedAt === 'string' ? Date.parse(project.updatedAt) : NaN
+  return new Date(Number.isFinite(previous) ? Math.max(Date.now(), previous + 1) : Date.now()).toISOString()
+}
+
 async function writeProjectFile(directory: string, project: Record<string, unknown>) {
   await mkdir(directory, { recursive: true })
   const temporary = join(directory, `.project-${randomUUID()}.tmp`)
   try {
-    await writeFile(temporary, JSON.stringify(project), { encoding: 'utf8', flag: 'wx' })
+    await writeFile(temporary, JSON.stringify(project), { encoding: 'utf8', flag: 'wx', flush: true })
     await rename(temporary, join(directory, 'project.json'))
   } catch (error) {
     await rm(temporary, { force: true })
@@ -321,6 +349,7 @@ async function writeAudioBody(request: IncomingMessage, temporary: string) {
       if (bytes > MAX_BGM_BYTES) throw httpError('BGM 파일은 250MB를 초과할 수 없습니다.', 413)
       await handle.writeFile(data)
     }
+    await handle.sync()
   } finally {
     await handle.close()
   }
@@ -403,90 +432,113 @@ async function handleStorageApi(request: IncomingMessage, response: ServerRespon
     const { directory } = projectDirectory(user, projectId)
     const isBgmRoute = match[2] === '/bgm'
 
-    if (isBgmRoute && request.method === 'POST') {
-      const project = await readProjectFile(directory)
-      const originalName = url.searchParams.get('filename') ?? ''
-      const extension = extname(basename(originalName)).toLowerCase()
-      if (!AUDIO_EXTENSIONS.has(extension)) throw httpError('지원하는 오디오 형식은 MP3, OGG, WAV, M4A, WEBM, OPUS입니다.', 415)
-      const safeName = basename(originalName).split('')
-        .filter(character => {
-          const code = character.charCodeAt(0)
-          return code >= 32 && code !== 127
-        }).join('').slice(0, 180) || `bgm${extension}`
-      const bgmFile = `bgm${extension}`
-      const temporary = join(directory, `.bgm-${randomUUID()}.tmp`)
-      try {
-        await writeAudioBody(request, temporary)
-        const previousAudioFiles = (await readdir(directory))
-          .filter(name => /^bgm\.(mp3|ogg|wav|m4a|webm|opus)$/.test(name))
-        await Promise.all(previousAudioFiles.map(name => rm(join(directory, name), { force: true })))
-        await rename(temporary, join(directory, bgmFile))
-      } catch (error) {
-        await rm(temporary, { force: true })
-        throw error
+    await storageRequests.run(directory, async () => {
+      if (isBgmRoute && request.method === 'POST') {
+        const project = await readProjectFile(directory)
+        requireCurrentRevision(request, project)
+        const originalName = url.searchParams.get('filename') ?? ''
+        const extension = extname(basename(originalName)).toLowerCase()
+        if (!AUDIO_EXTENSIONS.has(extension)) throw httpError('지원하는 오디오 형식은 MP3, OGG, WAV, M4A, WEBM, OPUS입니다.', 415)
+        const safeName = basename(originalName).split('')
+          .filter(character => {
+            const code = character.charCodeAt(0)
+            return code >= 32 && code !== 127
+          }).join('').slice(0, 180) || `bgm${extension}`
+        // The JSON rename is the commit point. Never overwrite a live track
+        // before the project points to a complete replacement.
+        const bgmFile = `bgm-${randomUUID().replaceAll('-', '')}${extension}`
+        const audioPath = join(directory, bgmFile)
+        let updatedAt: string
+        try {
+          await writeAudioBody(request, audioPath)
+          updatedAt = nextRevision(project)
+          await writeProjectFile(directory, { ...project, bgmFile, bgmName: safeName, updatedAt })
+        } catch (error) {
+          if (!isRecord(error) || error.code !== 'EEXIST') await rm(audioPath, { force: true })
+          throw error
+        }
+        if (isAudioFilename(project.bgmFile)) {
+          await rm(join(directory, project.bgmFile), { force: true })
+            .catch(error => console.warn('[storage-api] 이전 BGM 정리 실패', error))
+        }
+        sendJson(response, 200, { bgmFile, bgmName: safeName, updatedAt })
+        return
       }
-      const updatedAt = new Date().toISOString()
-      await writeProjectFile(directory, { ...project, bgmFile, bgmName: safeName, updatedAt })
-      sendJson(response, 200, { bgmFile, bgmName: safeName, updatedAt })
-      return
-    }
 
-    if (isBgmRoute && request.method === 'GET') {
-      const project = await readProjectFile(directory)
-      if (!isAudioFilename(project.bgmFile)) throw httpError('저장된 BGM이 없습니다.', 404)
-      const file = join(directory, project.bgmFile)
-      const stream = createReadStream(file)
-      stream.on('error', error => {
-        if (!response.headersSent) sendJson(response, isRecord(error) && error.code === 'ENOENT' ? 404 : 500, { error: 'BGM 파일을 읽을 수 없습니다.' })
-        else response.destroy(error)
-      })
-      response.statusCode = 200
-      response.setHeader('Content-Type', AUDIO_CONTENT_TYPES[extname(file)])
-      stream.pipe(response)
-      return
-    }
+      if (isBgmRoute && request.method === 'GET') {
+        const project = await readProjectFile(directory)
+        if (!isAudioFilename(project.bgmFile)) throw httpError('저장된 BGM이 없습니다.', 404)
+        const file = join(directory, project.bgmFile)
+        const handle = await open(file, 'r').catch(error => {
+          if (isRecord(error) && error.code === 'ENOENT') throw httpError('저장된 BGM이 없습니다.', 404)
+          throw error
+        })
+        const stream = handle.createReadStream()
+        stream.on('error', error => {
+          if (!response.headersSent) sendJson(response, isRecord(error) && error.code === 'ENOENT' ? 404 : 500, { error: 'BGM 파일을 읽을 수 없습니다.' })
+          else response.destroy(error)
+        })
+        response.statusCode = 200
+        response.setHeader('Content-Type', AUDIO_CONTENT_TYPES[extname(file)])
+        response.setHeader('Cache-Control', 'no-store')
+        response.once('close', () => stream.destroy())
+        stream.pipe(response)
+        return
+      }
 
-    if (isBgmRoute) {
-      sendJson(response, 405, { error: 'BGM에는 GET 또는 POST 요청만 허용됩니다.' })
-      return
-    }
-    if (request.method === 'GET') {
-      sendJson(response, 200, await readProjectFile(directory))
-      return
-    }
-    if (request.method === 'PUT') {
-      const value = await readJson(request, MAX_PROJECT_BYTES)
-      if (!isRecord(value) || value.version !== 1 || typeof value.title !== 'string' ||
-          typeof value.bpm !== 'number' || !Number.isFinite(value.bpm) || value.bpm <= 0 ||
-          !Array.isArray(value.markers) || value.markers.length === 0 || value.fps !== 50 ||
-          value.width !== 800 || value.height !== 608) {
-        throw httpError('TimelineProject 형식이 올바르지 않습니다.', 400)
+      if (isBgmRoute) {
+        sendJson(response, 405, { error: 'BGM에는 GET 또는 POST 요청만 허용됩니다.' })
+        return
       }
-      if ((value.blueprints !== undefined && !Array.isArray(value.blueprints)) ||
-          (value.emitterDefs !== undefined && !Array.isArray(value.emitterDefs)) ||
-          (value.concept !== undefined && !isRecord(value.concept)) ||
-          (value.spriteMasks !== undefined && !isRecord(value.spriteMasks))) {
-        throw httpError('통합 프로젝트의 오브젝트, 컨셉 또는 스프라이트 데이터 형식이 올바르지 않습니다.', 400)
+      if (request.method === 'GET') {
+        response.setHeader('Cache-Control', 'no-store')
+        sendJson(response, 200, await readProjectFile(directory))
+        return
       }
-      await mkdir(directory, { recursive: true })
-      let previous: Record<string, unknown> = {}
-      try { previous = await readProjectFile(directory) }
-      catch (error) { if (!isRecord(error) || error.status !== 404) throw error }
-      const project = { ...value }
-      if (!isAudioFilename(project.bgmFile) && isAudioFilename(previous.bgmFile)) project.bgmFile = previous.bgmFile
-      if (typeof project.bgmName !== 'string' && typeof previous.bgmName === 'string') project.bgmName = previous.bgmName
-      project.updatedAt = new Date().toISOString()
-      await writeProjectFile(directory, project)
-      sendJson(response, 200, { id: projectId, updatedAt: project.updatedAt })
-      return
-    }
-    if (request.method === 'DELETE') {
-      await readProjectFile(directory)
-      await rm(directory, { recursive: true, force: false })
-      sendJson(response, 200, { deleted: projectId })
-      return
-    }
-    sendJson(response, 405, { error: '프로젝트에는 GET, PUT 또는 DELETE 요청만 허용됩니다.' })
+      if (request.method === 'PUT') {
+        const value = await readJson(request, MAX_PROJECT_BYTES)
+        if (!isRecord(value) || value.version !== 1 || typeof value.title !== 'string' ||
+            typeof value.bpm !== 'number' || !Number.isFinite(value.bpm) || value.bpm <= 0 ||
+            !Array.isArray(value.markers) || value.markers.length === 0 || value.fps !== 50 ||
+            value.width !== 800 || value.height !== 608) {
+          throw httpError('TimelineProject 형식이 올바르지 않습니다.', 400)
+        }
+        if ((value.blueprints !== undefined && !Array.isArray(value.blueprints)) ||
+            (value.emitterDefs !== undefined && !Array.isArray(value.emitterDefs)) ||
+            (value.concept !== undefined && !isRecord(value.concept)) ||
+            (value.spriteMasks !== undefined && !isRecord(value.spriteMasks))) {
+          throw httpError('통합 프로젝트의 오브젝트, 컨셉 또는 스프라이트 데이터 형식이 올바르지 않습니다.', 400)
+        }
+        try { validateProject(value) }
+        catch (error) {
+          throw httpError(error instanceof Error ? error.message : 'TimelineProject 형식이 올바르지 않습니다.', 400)
+        }
+        let previous: Record<string, unknown> = {}
+        try { previous = await readProjectFile(directory) }
+        catch (error) { if (!isRecord(error) || error.status !== 404) throw error }
+        requireCurrentRevision(request, previous)
+        const project = { ...value }
+        // Audio belongs to the dedicated upload route. A stale autosave or
+        // imported timeline must not restore an old or nonexistent filename.
+        delete project.bgmFile
+        delete project.bgmName
+        if (isAudioFilename(previous.bgmFile)) {
+          project.bgmFile = previous.bgmFile
+          if (typeof previous.bgmName === 'string') project.bgmName = previous.bgmName
+        }
+        project.updatedAt = nextRevision(previous)
+        await writeProjectFile(directory, project)
+        sendJson(response, 200, { id: projectId, updatedAt: project.updatedAt })
+        return
+      }
+      if (request.method === 'DELETE') {
+        requireCurrentRevision(request, await readProjectFile(directory))
+        await rm(directory, { recursive: true, force: false })
+        sendJson(response, 200, { deleted: projectId })
+        return
+      }
+      sendJson(response, 405, { error: '프로젝트에는 GET, PUT 또는 DELETE 요청만 허용됩니다.' })
+    })
   } catch (error) {
     const status = isRecord(error) && typeof error.status === 'number' ? error.status : 500
     if (status >= 500) console.error('[storage-api]', error)
@@ -577,11 +629,15 @@ function geminiApiMiddleware(env: Record<string, string>): Connect.NextHandleFun
             validSegment(projectId)) {
           try {
             const directory = projectDirectory(user, projectId).directory
-            const storedProject = await readProjectFile(directory)
-            if (isAudioFilename(storedProject.bgmFile)) {
+            const storedAudio = await storageRequests.run(directory, async () => {
+              const storedProject = await readProjectFile(directory)
+              if (!isAudioFilename(storedProject.bgmFile)) return null
               const storedPath = join(directory, storedProject.bgmFile)
-              audioData = await readFile(storedPath)
-              audioExtension = extname(storedPath).toLowerCase()
+              return { data: await readFile(storedPath), extension: extname(storedPath).toLowerCase() }
+            })
+            if (storedAudio) {
+              audioData = storedAudio.data
+              audioExtension = storedAudio.extension
               audioMimeType = AUDIO_CONTENT_TYPES[audioExtension] ?? audioMimeType
             }
           } catch (error) {

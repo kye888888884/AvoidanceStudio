@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import type { PlacedBlock } from '../types/timeline'
+import type { BlockLayoutAsset, PlacedBlock } from '../types/timeline'
+import { decodeBlockLayoutSpriteId } from '../types/timeline'
 import { tilesetRegistry } from '../engine/TilesetRegistry'
 
 interface Props {
@@ -12,12 +13,13 @@ interface Props {
   tileX: number
   tileY: number
   showGrid: boolean
+  layout?: BlockLayoutAsset
   onPaint: (x: number, y: number, erase: boolean) => void
   onFill: (x1: number, y1: number, x2: number, y2: number) => void
 }
 
 export function BlockCanvasOverlay({
-  enabled, snap, width, height, tilesetId, tileX, tileY, showGrid, onPaint, onFill,
+  enabled, snap, width, height, tilesetId, tileX, tileY, showGrid, layout, onPaint, onFill,
 }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const pointer = useRef<{ x: number; y: number; erase: boolean; shift: boolean; startX: number; startY: number; pointerId: number } | null>(null)
@@ -29,7 +31,7 @@ export function BlockCanvasOverlay({
     const unit = snap ?? 1
     return { x: Math.max(0, Math.min(800 - width, Math.floor(x / unit) * unit)), y: Math.max(0, Math.min(608 - height, Math.floor(y / unit) * unit)) }
   }
-  const redraw = (x?: number, y?: number, startX?: number, startY?: number) => {
+  const redraw = useCallback((x?: number, y?: number, startX?: number, startY?: number) => {
     const node = canvas.current
     const ctx = node?.getContext('2d')
     if (!node || !ctx) return
@@ -42,6 +44,19 @@ export function BlockCanvasOverlay({
       const step = snap ?? 32
       for (let gx = 0; gx <= 800; gx += step) { ctx.beginPath(); ctx.moveTo(gx + .5, 0); ctx.lineTo(gx + .5, 608); ctx.stroke() }
       for (let gy = 0; gy <= 608; gy += step) { ctx.beginPath(); ctx.moveTo(0, gy + .5); ctx.lineTo(800, gy + .5); ctx.stroke() }
+    }
+    if (layout) {
+      ctx.imageSmoothingEnabled = false
+      for (const tile of layout.tiles) {
+        const decoded = decodeBlockLayoutSpriteId(tile.spriteId)
+        const block: PlacedBlock = {
+          id: 'layout-preview', x: tile.gx * 32, y: tile.gy * 32,
+          w: decoded.width, h: decoded.height, width: decoded.width, height: decoded.height,
+          tilesetId: decoded.tilesetId, tileX: decoded.tileX, tileY: decoded.tileY,
+          tileSize: decoded.tileSize, tiledRender: decoded.tiledRender, zIndex: decoded.zIndex,
+        }
+        tilesetRegistry.draw(ctx, block)
+      }
     }
     if (x === undefined || y === undefined) return
     const active = pointer.current
@@ -64,8 +79,15 @@ export function BlockCanvasOverlay({
     }
     ctx.strokeStyle = active?.erase ? '#ff7790' : '#a6f1dc'
     ctx.strokeRect(x + .5, y + .5, Math.max(0, width - 1), Math.max(0, height - 1))
-  }
-  useEffect(() => { redraw(pointer.current?.x, pointer.current?.y, pointer.current?.startX, pointer.current?.startY) })
+  }, [layout, showGrid, snap, width, height, tilesetId, tileX, tileY])
+  useEffect(() => {
+    const refresh = () => {
+      const active = pointer.current
+      redraw(active?.x, active?.y, active?.startX, active?.startY)
+    }
+    refresh()
+    return tilesetRegistry.subscribe(refresh)
+  }, [redraw])
   const move = (event: ReactPointerEvent<HTMLCanvasElement>) => {
     const pos = position(event)
     const active = pointer.current

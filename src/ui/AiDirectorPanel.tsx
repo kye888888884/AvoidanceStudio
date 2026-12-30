@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ClipboardEvent, ChangeEvent, ReactNode } from 'react'
 import type { Content, FunctionCall, Part } from '@google/genai'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { avoidanceTools, directorSystemInstruction } from '../ai/avoidanceTools'
+import { avoidanceTools, directorSystemInstruction, runDirectorTools } from '../ai/avoidanceTools'
 import type { MusicAnalysis } from '../audio/MusicAnalyzer'
 import type { BackgroundAsset } from '../engine/BackgroundManager'
 import type { TimelineMarker, TimelineProject } from '../types/timeline'
@@ -157,6 +157,11 @@ export function AiDirectorPanel({
   const history = useRef<Content[]>([])
   const completedTurns = useRef(0)
   const referenceFile = useRef<HTMLInputElement>(null)
+  const activeRequest = useRef<AbortController | null>(null)
+
+  // App remounts this panel on project changes and imports. Stop before the
+  // next tool can edit the new project's shared projectRef.
+  useLayoutEffect(() => () => { activeRequest.current?.abort() }, [])
 
   useEffect(() => {
     let active = true
@@ -186,6 +191,7 @@ export function AiDirectorPanel({
   }, [focusComposerToken])
 
   const request = async (
+    signal: AbortSignal,
     contents: Content[],
     mode: 'simple' | 'compact',
     includeTools: boolean,
@@ -194,6 +200,7 @@ export function AiDirectorPanel({
     if (apiStatus !== 'ready') throw new Error('Gemini 서버 키를 확인할 수 없습니다. Vite/PM2 설정을 확인해 주세요.')
     const response = await fetch('/api/gemini/chat', {
       method: 'POST',
+      signal,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         contents,
@@ -203,6 +210,7 @@ export function AiDirectorPanel({
       }),
     })
     const result = await response.json() as GeminiResponse & { error?: string }
+    signal.throwIfAborted()
     if (!response.ok) throw new Error(result.error || `Gemini 요청 실패 (${response.status})`)
     return result
   }
@@ -286,7 +294,10 @@ export function AiDirectorPanel({
   const send = async (submittedText?: string) => {
     const text = (submittedText ?? prompt).trim() ||
       (referenceImages.length ? '첨부한 레퍼런스 이미지의 분위기와 구도를 참고해 주세요.' : '')
-    if ((!text && referenceImages.length === 0) || busy || listening || apiStatus !== 'ready') return
+    if ((!text && referenceImages.length === 0) || activeRequest.current || apiStatus !== 'ready') return
+    const controller = new AbortController()
+    const { signal } = controller
+    activeRequest.current = controller
     setPrompt('')
     setError('')
     setBusy(true)
@@ -294,7 +305,7 @@ export function AiDirectorPanel({
     try {
       let context = history.current
       if (completedTurns.current >= 8) {
-        const summary = await request([{
+        const summary = await request(signal, [{
           role: 'user',
           parts: [{ text: `Summarize this prior conversation in no more than 5 concise Korean lines. Preserve project decisions and user preferences.\n${JSON.stringify(context)}` }],
         }], 'compact', false, 'Summarize the prior conversation in no more than 5 concise Korean lines. Preserve project decisions and user preferences. Do not execute tools.')
@@ -341,11 +352,7 @@ export function AiDirectorPanel({
           durationSec: Math.max(0, (nextMarker?.timeSec ?? duration) - marker.timeSec),
           eventsSummary: {
             count: marker.events.length,
-            events: marker.events.map(event => ({
-              offsetSec: event.offsetSec,
-              type: event.type,
-              params: event.params,
-            })),
+            events: marker.events,
           },
         }
       })
@@ -386,6 +393,10 @@ export function AiDirectorPanel({
       }
       const injectedText = [
         `현재 상태 (오브젝트 요약 및 사용 tag):\n${JSON.stringify({ blueprints: blueprintSummary, tags: [...usedTags].sort() })}`,
+        `블럭 및 좌표 배치:\n${JSON.stringify({
+          blockLayouts: project.blockLayouts?.map(({ id, name }) => ({ id, name })),
+          coordinateLayouts: project.coordinateLayouts?.map(({ id, name, points }) => ({ id, name, count: points.length })),
+        })}`,
         `현재 선택 마커 (${selected.id}):\n${JSON.stringify(selected, null, 2)}`,
         `직전 마커:\n${previousMarker ? JSON.stringify(previousMarker, null, 2) : '없음'}`,
         `현재 AI 작업 대상 마커 (${targetSummary.length}개, 시간순):\n${targetSummary.length ? JSON.stringify(targetSummary, null, 2) : '선택된 타깃 없음. 전체 타임라인 기준으로 작업하세요.'}`,
@@ -405,7 +416,7 @@ export function AiDirectorPanel({
       const systemInstruction = `${directorSystemInstruction}\n\n현재 사용자 배경 에셋 목록(bg_*): ${JSON.stringify(availableBackgrounds)}`
 
       for (let step = 0; step < 10; step++) {
-        const response = await request(working, 'simple', true, systemInstruction)
+        const response = await request(signal, working, 'simple', true, systemInstruction)
         const modelContent = response.candidates?.[0]?.content
         if (!modelContent) throw new Error('Gemini가 응답 내용을 반환하지 않았습니다.')
         working.push(modelContent)
@@ -413,7 +424,7 @@ export function AiDirectorPanel({
         finalText = parts.map(part => part.text ?? '').filter(Boolean).join('\n').trim()
         const calls = parts.flatMap(part => part.functionCall ? [part.functionCall] : [])
         if (!calls.length) break
-        const results = await Promise.all(calls.map(executeTool))
+        const results = await runDirectorTools(calls, executeTool, signal)
         badges.push(...results.map(result => result.badge))
         working.push({ role: 'user', parts: results.map(result => result.part) })
         if (step === 9) finalText = `${finalText}${finalText ? '\n' : ''}도구 실행은 10단계 제한에 도달했습니다.`
@@ -430,11 +441,13 @@ export function AiDirectorPanel({
         ...(badges.length ? { badges } : {}),
       }])
     } catch (reason) {
+      if (signal.aborted) return
       const message = reason instanceof Error ? reason.message : String(reason)
       setError(message)
       setMessages(previous => [...previous, { role: 'assistant', text: `요청에 실패했습니다: ${message}` }])
     } finally {
-      setBusy(false)
+      activeRequest.current = null
+      if (!signal.aborted) setBusy(false)
     }
   }
 
@@ -467,7 +480,10 @@ export function AiDirectorPanel({
   }
 
   const listenToConcept = async () => {
-    if (listening || busy || apiStatus !== 'ready') return
+    if (activeRequest.current || apiStatus !== 'ready') return
+    const controller = new AbortController()
+    const { signal } = controller
+    activeRequest.current = controller
     setListening(true)
     setError('')
     setMessages(previous => [...previous, { role: 'user', text: '현재 프로젝트의 실제 음원을 듣고 컨셉 시안 3종을 요청합니다.' }])
@@ -489,6 +505,7 @@ export function AiDirectorPanel({
       const fallback = project.bgmFile ? null : getAudioFallback()
       const response = await fetch('/api/gemini/listen-concept', {
         method: 'POST',
+        signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           projectId,
@@ -501,6 +518,7 @@ export function AiDirectorPanel({
         }),
       })
       const result = await response.json() as { text?: string; usageMetadata?: GeminiResponse['usageMetadata']; error?: string }
+      signal.throwIfAborted()
       if (!response.ok) throw new Error(result.error || `음원 감상 요청 실패 (${response.status})`)
       const text = result.text?.trim()
       if (!text) throw new Error('Gemini가 음원 감상 제안을 반환하지 않았습니다.')
@@ -518,11 +536,13 @@ export function AiDirectorPanel({
         ...(typeof tokenCount === 'number' ? { badges: [`🎧 실제 음원 감상 · ${tokenCount.toLocaleString()} tokens`] } : { badges: ['🎧 실제 음원 감상'] }),
       }])
     } catch (reason) {
+      if (signal.aborted) return
       const message = reason instanceof Error ? reason.message : String(reason)
       setError(message)
       setMessages(previous => [...previous, { role: 'assistant', text: `음원 감상 요청에 실패했습니다: ${message}` }])
     } finally {
-      setListening(false)
+      activeRequest.current = null
+      if (!signal.aborted) setListening(false)
     }
   }
 
@@ -579,7 +599,7 @@ export function AiDirectorPanel({
             className="ai-quick-option"
             key={option}
             type="button"
-            disabled={message.quickOptionsUsed || busy || apiStatus !== 'ready'}
+            disabled={message.quickOptionsUsed || busy || listening || apiStatus !== 'ready'}
             onClick={() => {
               setMessages(previous => previous.map((item, messageIndex) =>
                 messageIndex === index ? { ...item, quickOptionsUsed: true } : item))

@@ -13,9 +13,9 @@ function modulesForDefinition(definition: EmitterDefinition, params: TimelineEve
   if (direction !== undefined || hspeedValue !== undefined || vspeedValue !== undefined) {
     const movementSpeed = params.speed ?? definition.speed
     const hspeed = hspeedValue ?? Math.cos((direction ?? 0) * Math.PI / 180) * movementSpeed
-    const vspeed = vspeedValue ?? -Math.sin((direction ?? 0) * Math.PI / 180) * movementSpeed
+    const vspeed = vspeedValue ?? Math.sin((direction ?? 0) * Math.PI / 180) * movementSpeed
     const speed = Math.hypot(hspeed, vspeed)
-    const angle = 360 - Math.atan2(vspeed, hspeed) * 180 / Math.PI
+    const angle = Math.atan2(vspeed, hspeed) * 180 / Math.PI
     modules.push({ type: 'Linear', speed, angle, accel: definition.accel, curve: definition.curve, friction: definition.friction })
   }
   const gravity = params.gravity ?? definition.gravity
@@ -84,13 +84,12 @@ export function legacyEmitterBlueprints(definitions: EmitterDefinition[] = []): 
       visual: { tint: definition.emitterColor ?? definition.badgeColor ?? '#38bdf8', visible: definition.visible ?? true },
       emitter: {
         spawnBlueprintId,
-        pattern: definition.pattern,
+        mode: 'normal',
         intervalTicks: definition.intervalTicks,
         count: definition.count,
         speed: definition.speed,
-        angle: definition.angle,
+        angleDeg: definition.angle,
         spreadDeg: definition.spreadDeg,
-        spinSpeed: definition.spinSpeed,
         bulletTag: definition.bulletClass,
       },
       modules: modulesForDefinition(definition),
@@ -121,9 +120,7 @@ export function adaptLegacyEmitterSpawn(
   const base = definition ?? {
     id: `inline-${instanceId}`,
     name: 'Inline emitter',
-    pattern: ['ring', 'polygon', 'spiral', 'aimed', 'stream'].includes(String(params.pattern))
-      ? params.pattern as EmitterDefinition['pattern']
-      : 'ring',
+    pattern: 'ring' as const,
     intervalTicks: typeof params.intervalTicks === 'number' && params.intervalTicks > 0 ? params.intervalTicks : 10,
     count: typeof params.count === 'number' ? params.count : 1,
     speed: typeof params.speed === 'number' ? params.speed : 2,
@@ -134,13 +131,12 @@ export function adaptLegacyEmitterSpawn(
     : bulletId
   const emitterConfig = {
     spawnBlueprintId,
-    pattern: params.pattern ?? base.pattern,
+    mode: 'normal' as const,
     intervalTicks: params.intervalTicks ?? base.intervalTicks,
     count: params.count ?? base.count,
     speed: params.speed ?? base.speed,
-    angle: (params.angle ?? base.angle ?? 0) + (params.angleOffset ?? 0),
+    angleDeg: (params.angle ?? base.angle ?? 0) + (params.angleOffset ?? 0),
     spreadDeg: params.spreadDeg ?? base.spreadDeg,
-    spinSpeed: params.spinSpeed ?? base.spinSpeed,
     bulletTag: params.bulletClass ?? base.bulletClass,
   } satisfies NonNullable<EntityBlueprint['emitter']>
   const blueprint: EntityBlueprint = {

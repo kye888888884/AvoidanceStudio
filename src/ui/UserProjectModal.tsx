@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
+import type { GmlTemplate } from '../gml/defaults'
 import type { StoredProject } from '../storage/ProjectStorage'
 import './UserProjectModal.css'
 
@@ -11,7 +12,7 @@ interface UserProjectModalProps {
   required?: boolean
   onClose: () => void
   onStart: (username: string) => Promise<void>
-  onCreate: (title: string) => Promise<void>
+  onCreate: (title: string, template: GmlTemplate) => Promise<void>
   onSelect: (projectId: string) => Promise<void>
   onDelete: (projectId: string) => Promise<void>
 }
@@ -21,6 +22,7 @@ export function UserProjectModal({
 }: UserProjectModalProps) {
   const [name, setName] = useState(username ?? '')
   const [title, setTitle] = useState('')
+  const [template,setTemplate] = useState<GmlTemplate>('blank')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -35,7 +37,7 @@ export function UserProjectModal({
     event.preventDefault()
     if (!title.trim()) { setError('프로젝트 이름을 입력해 주세요.'); return }
     setBusy(true); setError('')
-    try { await onCreate(title.trim()); setTitle('') }
+    try { await onCreate(title.trim(),template); setTitle('') }
     catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)) }
     finally { setBusy(false) }
   }
@@ -57,7 +59,7 @@ export function UserProjectModal({
     if (event.target === event.currentTarget && !required && !busy) onClose()
   }}>
     <section className="user-project-modal" role="dialog" aria-modal="true" aria-labelledby="user-project-title">
-      {!required && <button className="user-project-close" aria-label="닫기" onClick={onClose}>×</button>}
+      {!required && <button className="user-project-close" disabled={busy} aria-label="닫기" onClick={onClose}>×</button>}
       {mode === 'user' ? <>
         <div className="user-project-icon">👤</div>
         <span className="user-project-eyebrow">AVOIDANCE STUDIO</span>
@@ -73,6 +75,11 @@ export function UserProjectModal({
         <h2 id="user-project-title">프로젝트 선택</h2>
         <form className="new-project-form" onSubmit={event => void createProject(event)}>
           <input aria-label="새 프로젝트 이름" maxLength={80} value={title} onChange={event => setTitle(event.target.value)} placeholder="새 프로젝트 이름" />
+          <select aria-label="시작 템플릿" disabled={busy} value={template}
+            onChange={event => setTemplate(event.target.value === 'example' ? 'example' : 'blank')}>
+            <option value="blank">빈 GML 패턴</option>
+            <option value="example">원형 탄막 예제</option>
+          </select>
           <button className="user-project-primary" type="submit" disabled={busy || !title.trim()}>＋ 새 프로젝트</button>
         </form>
         <div className="stored-project-list">

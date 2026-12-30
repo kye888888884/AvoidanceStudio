@@ -1,11 +1,12 @@
-import { memo, useState } from 'react'
+import { memo, useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { BackgroundAsset } from '../engine/BackgroundManager'
 import type { ActorControlEvent, ActorSpawnEvent, EntityBlueprint } from '../types/blueprint'
 import { getBlueprintEmitters } from '../types/blueprint'
 import { DEFAULT_MARKER_COLOR } from '../types/timeline'
-import type { EmitterDefinition, EmitterPattern, EventType, PatternMacroType, TimelineEvent, TimelineMarker } from '../types/timeline'
+import type { BlockLayoutAsset, EmitterDefinition, EmitterPattern, EventType, PatternMacroType, TimelineEvent, TimelineMarker } from '../types/timeline'
 import type { NumberOrRange } from '../types/randomRange'
-import { CommitTextInput, RandomizableNumberInput } from './components/CommitInputs'
+import { CommitNumberInput, CommitTextInput, RandomizableNumberInput } from './components/CommitInputs'
+import { BlockLayoutThumbnail } from './BlockLayoutThumbnail'
 import './MarkerEditor.css'
 
 interface MarkerEditorProps {
@@ -13,11 +14,33 @@ interface MarkerEditorProps {
   markers: TimelineMarker[]
   assets: BackgroundAsset[]
   blueprints: EntityBlueprint[]
+  blockLayouts?: BlockLayoutAsset[]
   emitterDefs: EmitterDefinition[]
   onNameChange: (name: string) => void
   onEventsChange: (events: TimelineEvent[]) => void
-  onTestEvent: (offsetSec: number) => void
+  onTestEvent: (delayTicks: number) => void
   onOpenBlueprint: (id: string) => void
+}
+
+interface EventCardMetric {
+  id: string
+  top: number
+  height: number
+}
+
+interface EventDragState {
+  pointerId: number
+  startY: number
+  currentY: number
+  fromIndex: number
+  toIndex: number
+  eventId: string
+  started: boolean
+  metrics: EventCardMetric[]
+  gap: number
+  scrollTopAtStart: number
+  scrollElement: HTMLElement | null
+  captureTarget: HTMLElement
 }
 
 const color = (value: string | undefined) => /^#[0-9a-f]{6}$/i.test(value ?? '') ? value! : '#000000'
@@ -144,12 +167,12 @@ const markerTime = (seconds: number) => {
 
 function eventSummary(event: TimelineEvent, blueprints: EntityBlueprint[]) {
   if (event.type === 'spawn') {
-    const spawn = event.params.spawn ?? event.spawn
+    const spawn = event.spawn ?? event.params.spawn
     const name = blueprints.find(blueprint => blueprint.id === spawn?.blueprintId)?.name
     return `🎯 ${name ?? '오브젝트'} 생성`
   }
   if (event.type === 'control') {
-    const control = event.params.control ?? event.control
+    const control = event.control ?? event.params.control
     const targetName = blueprints.find(item => item.id === control?.targetBlueprintId)?.name
     const query = control?.targetTagOrId ?? control?.targetTag ?? control?.targetId ?? control?.target
     const targetLabel = targetName
@@ -198,14 +221,174 @@ export function SelectedMarkerList({ markers, blueprints, onSelectSingleMarker }
 }
 
 export const MarkerEditor = memo(function MarkerEditor({
-  marker, markers, assets, blueprints, emitterDefs, onNameChange, onEventsChange, onTestEvent, onOpenBlueprint,
+  marker, markers, assets, blueprints, blockLayouts = [], emitterDefs, onNameChange, onEventsChange, onTestEvent, onOpenBlueprint,
 }: MarkerEditorProps) {
+  const [draggingEventId, setDraggingEventId] = useState<string | null>(null)
+  const isDragging = draggingEventId !== null
+  // Older events need stable UI keys, not an automatic project edit (and
+  // another undo entry) whenever the user selects a marker.
+  const eventKeys = marker.events.map((event, index) =>
+    event.id ? `${marker.id}:id:${event.id}` : `${marker.id}:index:${index}`)
+  const dragStateRef = useRef<EventDragState | null>(null)
+  const cardElementsRef = useRef(new Map<string, HTMLElement>())
+  const listRef = useRef<HTMLElement | null>(null)
+  const animationFrameRef = useRef<number | null>(null)
+  const suppressClickRef = useRef(false)
+
+  const applyDragTransforms = (state: EventDragState) => {
+    const scrollDelta = (state.scrollElement?.scrollTop ?? 0) - state.scrollTopAtStart
+    const draggedMetric = state.metrics[state.fromIndex]
+    const centerY = draggedMetric.top + state.currentY - state.startY + scrollDelta + draggedMetric.height / 2
+    const remaining = state.metrics.filter((_, index) => index !== state.fromIndex)
+    state.toIndex = remaining.filter(metric => centerY > metric.top + metric.height / 2).length
+    const movement = draggedMetric.height + state.gap
+
+    state.metrics.forEach((metric, index) => {
+      const element = cardElementsRef.current.get(metric.id)
+      if (!element) return
+      if (index === state.fromIndex) {
+        element.style.transition = 'none'
+        element.style.transform = `translate3d(0, ${state.currentY - state.startY}px, 0) scale(1.01)`
+        element.style.zIndex = '30'
+        element.style.boxShadow = '0 12px 28px #0009'
+        element.style.borderColor = '#5eead4'
+        return
+      }
+      let offset = 0
+      if (state.toIndex > state.fromIndex && index > state.fromIndex && index <= state.toIndex) offset = -movement
+      if (state.toIndex < state.fromIndex && index >= state.toIndex && index < state.fromIndex) offset = movement
+      element.style.transform = offset ? `translate3d(0, ${offset}px, 0)` : ''
+    })
+  }
+
+  const finishDrag = (commit: boolean) => {
+    const state = dragStateRef.current
+    if (!state) return
+    if (animationFrameRef.current !== null) cancelAnimationFrame(animationFrameRef.current)
+    animationFrameRef.current = null
+    if (state.captureTarget.hasPointerCapture(state.pointerId)) {
+      state.captureTarget.releasePointerCapture(state.pointerId)
+    }
+    state.metrics.forEach(metric => {
+      const element = cardElementsRef.current.get(metric.id)
+      if (!element) return
+      element.style.transform = ''
+      element.style.transition = ''
+      element.style.zIndex = ''
+      element.style.boxShadow = ''
+      element.style.borderColor = ''
+    })
+    dragStateRef.current = null
+    setDraggingEventId(null)
+    if (state.started) {
+      suppressClickRef.current = true
+      window.setTimeout(() => { suppressClickRef.current = false }, 0)
+    }
+    if (commit && state.started && state.fromIndex !== state.toIndex &&
+        state.metrics.length === eventKeys.length && state.metrics.every((metric, index) => metric.id === eventKeys[index])) {
+      const reordered = [...marker.events]
+      const [moved] = reordered.splice(state.fromIndex, 1)
+      reordered.splice(state.toIndex, 0, moved)
+      onEventsChange(reordered.map(item => item.id ? item : { ...item, id: crypto.randomUUID() }))
+    }
+  }
+
+  const cancelDrag = useEffectEvent(() => finishDrag(false))
+
+  const beginPointerDrag = (event: React.PointerEvent<HTMLElement>, index: number, eventId: string) => {
+    if (event.button !== 0 || (event.target as HTMLElement).closest('button,input,select,textarea,label,a,[contenteditable="true"]')) return
+    const container = listRef.current
+    if (!container) return
+    let scrollElement: HTMLElement | null = container.parentElement
+    while (scrollElement) {
+      const overflow = getComputedStyle(scrollElement).overflowY
+      if (/(auto|scroll)/.test(overflow) && scrollElement.scrollHeight > scrollElement.clientHeight) break
+      scrollElement = scrollElement.parentElement
+    }
+    const cards = eventKeys.map(key => cardElementsRef.current.get(key))
+    if (cards.some(card => !card)) return
+    const scrollTop = scrollElement?.scrollTop ?? 0
+    const scrollTopInViewport = scrollElement?.getBoundingClientRect().top ?? 0
+    const metrics = eventKeys.map((id, cardIndex) => {
+      const bounds = cards[cardIndex]!.getBoundingClientRect()
+      return { id, top: bounds.top - scrollTopInViewport + scrollTop, height: bounds.height }
+    })
+    const gap = Number.parseFloat(getComputedStyle(container).rowGap || getComputedStyle(container).gap) || 0
+    dragStateRef.current = {
+      pointerId: event.pointerId,
+      startY: event.clientY,
+      currentY: event.clientY,
+      fromIndex: index,
+      toIndex: index,
+      eventId,
+      started: false,
+      metrics,
+      gap,
+      scrollTopAtStart: scrollTop,
+      scrollElement,
+      captureTarget: event.currentTarget,
+    }
+  }
+
+  const movePointerDrag = (event: React.PointerEvent<HTMLElement>) => {
+    const state = dragStateRef.current
+    if (!state || state.pointerId !== event.pointerId) return
+    state.currentY = event.clientY
+    if (!state.started) {
+      if (Math.abs(state.currentY - state.startY) < 5) return
+      state.started = true
+      state.captureTarget.setPointerCapture(state.pointerId)
+      document.getSelection()?.removeAllRanges()
+      setDraggingEventId(state.eventId)
+      suppressClickRef.current = true
+    }
+    event.preventDefault()
+    applyDragTransforms(state)
+    if (state.scrollElement && animationFrameRef.current === null) {
+      const autoScroll = () => {
+        const current = dragStateRef.current
+        if (!current?.started || !current.scrollElement) { animationFrameRef.current = null; return }
+        const bounds = current.scrollElement.getBoundingClientRect()
+        const edge = 42
+        const y = current.currentY
+        const delta = y < bounds.top + edge ? -Math.ceil((bounds.top + edge - y) / 5)
+          : y > bounds.bottom - edge ? Math.ceil((y - (bounds.bottom - edge)) / 5) : 0
+        if (delta) {
+          current.scrollElement.scrollTop += delta
+          applyDragTransforms(current)
+          animationFrameRef.current = requestAnimationFrame(autoScroll)
+        } else {
+          animationFrameRef.current = null
+        }
+      }
+      animationFrameRef.current = requestAnimationFrame(autoScroll)
+    }
+  }
+
+  useEffect(() => {
+    if (!isDragging) return
+    const onDragKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      cancelDrag()
+    }
+    window.addEventListener('keydown', onDragKeyDown)
+    return () => {
+      if (animationFrameRef.current !== null) cancelAnimationFrame(animationFrameRef.current)
+      window.removeEventListener('keydown', onDragKeyDown)
+    }
+  }, [isDragging])
+
   const updateEvent = (index: number, patch: Partial<TimelineEvent>) => {
     onEventsChange(marker.events.map((event, eventIndex) => {
       if (eventIndex !== index) return event
-      const next = { ...event, ...patch }
+      // Match engine precedence for imported events. Store edits under params
+      // without a stale top-level spawn/control shadowing the new values.
+      const { spawn, control, ...base } = event
+      const params: TimelineEvent['params'] = { ...event.params, ...(spawn && { spawn }), ...(control && { control }) }
+      const next = { ...base, params, ...patch }
       const savedByType = { ...(event.params.__savedByType ?? {}) }
-      const cleanCurrent = { ...event.params }
+      const cleanCurrent = { ...params }
       delete cleanCurrent.__savedByType
       savedByType[event.type] = cleanCurrent
       const cleanNext = { ...next.params }
@@ -221,12 +404,12 @@ export const MarkerEditor = memo(function MarkerEditor({
     else params[key] = value
     updateEvent(index, { params })
   }
-  const spawnParams = (event: TimelineEvent): ActorSpawnEvent => event.params.spawn ?? event.spawn ?? {
+  const spawnParams = (event: TimelineEvent): ActorSpawnEvent => event.spawn ?? event.params.spawn ?? {
     blueprintId: blueprints[0]?.id ?? '',
     x: 400,
     y: 150,
   }
-  const controlParams = (event: TimelineEvent): ActorControlEvent => event.params.control ?? event.control ?? {
+  const controlParams = (event: TimelineEvent): ActorControlEvent => event.control ?? event.params.control ?? {
     targetTag: '',
     action: 'destroy',
   }
@@ -240,10 +423,12 @@ export const MarkerEditor = memo(function MarkerEditor({
     }
     updateEvent(index, { params: { ...event.params, spawn } })
   }
-  const updateControl = (index: number, key: keyof ActorControlEvent, value: string | number | undefined) => {
+  const updateControl = (index: number, key: keyof ActorControlEvent,
+    value: string | number | boolean | NumberOrRange |
+      { enabled: boolean; value: number; relative?: boolean } | undefined) => {
     const event = marker.events[index]
     const control = { ...controlParams(event) }
-    if ((value === undefined || value === '') && key === 'value') delete control.value
+    if (value === undefined || value === '') delete control[key]
     else if (value !== undefined) Object.assign(control, { [key]: value })
     updateEvent(index, { params: { ...event.params, control } })
   }
@@ -334,7 +519,7 @@ export const MarkerEditor = memo(function MarkerEditor({
         radialSpeed: -2.5, angularSpeed: 1.5, contractTicks: 136, tint: '#38bdf8',
       }
     }
-    onEventsChange([...marker.events, { offsetSec: 0, type, params }])
+    onEventsChange([...marker.events, { id: crypto.randomUUID(), delayTicks: 0, type, params }])
   }
   const spawnSuggestions = (field: 'instanceId' | 'tag') => {
     const suggestions = new Map<string, string>()
@@ -357,19 +542,43 @@ export const MarkerEditor = memo(function MarkerEditor({
         <CommitTextInput className="marker-name-input" aria-label="마커 이름" maxLength={80} value={marker.name} onCommit={onNameChange} />
       </label>
     </div>
-    <section className="event-class-settings">
+    <section ref={listRef} className={`event-class-settings${isDragging ? ' event-list-dragging' : ''}`}>
       <div className="event-list-heading">
         <strong>타임라인 이벤트</strong>
         <button type="button" className="add-event-button" onClick={() => addEvent()}>
           ＋ 이벤트 추가
         </button>
       </div>
-      {marker.events.map((event, index) => <div className="event-control-card" key={`${event.offsetSec}-${index}`}>
+      {marker.events.map((event, index) => <details
+        ref={element => {
+          if (element) cardElementsRef.current.set(eventKeys[index], element)
+          else cardElementsRef.current.delete(eventKeys[index])
+        }}
+        className={`event-control-card${draggingEventId === eventKeys[index] ? ' event-control-card-dragging' : ''}`}
+        key={eventKeys[index]}
+      >
+        <summary className={`event-control-summary${isDragging ? ' event-control-summary-dragging' : ''}`}
+          onPointerDown={pointer => beginPointerDrag(pointer, index, eventKeys[index])}
+          onPointerMove={movePointerDrag}
+          onPointerUp={() => finishDrag(true)}
+          onPointerCancel={() => finishDrag(false)}
+          onClick={click => {
+            if (!suppressClickRef.current) return
+            click.preventDefault()
+            click.stopPropagation()
+            suppressClickRef.current = false
+          }}>
+          <span className="event-drag-handle" aria-label="이벤트 순서 변경" title="드래그하여 순서 변경"
+            aria-hidden="true">⋮⋮</span>
+          <strong>{eventLabels[event.type] ?? legacyEventLabels[event.type] ?? event.type}</strong>
+          <small>{event.delayTicks}틱 · {eventSummary(event, blueprints)}</small>
+        </summary>
         <button type="button" className="event-delete-button" aria-label="이벤트 삭제"
           onClick={() => onEventsChange(marker.events.filter((_, eventIndex) => eventIndex !== index))}>×</button>
-        <label>마커 시작 후 (초)
-          <input type="number" min="0" step="0.05" value={event.offsetSec}
-            onChange={change => updateEvent(index, { offsetSec: Math.max(0, Number(change.target.value) || 0) })} />
+        <label>마커 시작 후 (틱)
+          <CommitNumberInput min={0} max={300000} step={1} value={event.delayTicks ?? 0}
+            onCommit={value => updateEvent(index, { delayTicks: Math.max(0, Math.round(value)) })} />
+          <small>50틱 = 1초</small>
         </label>
         <label>이벤트 타입
           <select value={event.type} onChange={change => {
@@ -470,13 +679,6 @@ export const MarkerEditor = memo(function MarkerEditor({
             </div>
             <label>parentId (선택)<input type="text" value={spawn.parentId ?? ''}
               onChange={change => updateSpawn(index, 'parentId', change.target.value || undefined)} /></label>
-            <RandomizableNumberInput label={spawn.relativeToPlayerAngle ? '플레이어 방향 + 각도' : '초기 각도 오프셋'}
-              unit="°" value={spawn.angleOffset} defaultValue={0}
-              onCommit={value => updateSpawn(index, 'angleOffset', value)} />
-            <RandomizableNumberInput label="초기 속도 오버라이드" value={spawn.speed} defaultValue={2} min={0} max={100} step={0.1}
-              onCommit={value => updateSpawn(index, 'speed', value)} />
-            <RandomizableNumberInput label="수명" unit="틱" value={spawn.lifeTicks} defaultValue={150} min={1} max={300000} integer
-              onCommit={value => updateSpawn(index, 'lifeTicks', value)} />
           </>
         })()}
         {event.type === 'control' && (() => {
@@ -493,15 +695,122 @@ export const MarkerEditor = memo(function MarkerEditor({
               onCommit={value => updateControl(index, 'targetTag', value)} /></label>
             {!control.targetBlueprintId && !query.trim() &&
               <small>대상 오브젝트 또는 태그/ID를 지정하세요</small>}
-            <label>action<select value={control.action} onChange={change =>
-              updateControl(index, 'action', change.target.value as ActorControlEvent['action'])}>
+            <label>action<select value={control.action} onChange={change => {
+              const action = change.target.value as ActorControlEvent['action']
+              const nextControl = { ...control, action }
+              if (action === 'transform_blueprint' && !nextControl.newBlueprintId) {
+                nextControl.newBlueprintId = blueprints[0]?.id ?? ''
+              }
+              if (action === 'morph_block_layout') {
+                nextControl.targetLayoutId = nextControl.targetLayoutId || blockLayouts[0]?.id || ''
+                nextControl.durationTicks = nextControl.durationTicks ?? 50
+                nextControl.easing = nextControl.easing ?? 'easeInOutQuad'
+              }
+              updateEvent(index, { params: { ...event.params, control: nextControl } })
+            }}>
               {['destroy', 'freeze', 'resume', 'split', 'aim_player', 'accelerate'].map(action =>
                 <option key={action}>{action}</option>)}
+              <option value="transform_blueprint">오브젝트 변경</option>
+              <option value="tween_transform">트윈 변형</option>
+              <option value="morph_block_layout">블럭 배치 변형</option>
             </select></label>
             {['aim_player', 'accelerate'].includes(control.action) && <label>value (선택)
               <input type="number" value={control.value ?? ''}
                 onChange={change => updateControl(index, 'value', change.target.value === '' ? undefined : Number(change.target.value))} />
             </label>}
+            {control.action === 'transform_blueprint' && <div className="event-transform-options">
+              <label>변경할 오브젝트<select value={control.newBlueprintId ?? blueprints[0]?.id ?? ''}
+                onChange={change => updateControl(index, 'newBlueprintId', change.target.value)}>
+                {blueprints.map(blueprint => <option key={blueprint.id} value={blueprint.id}>{blueprint.name}</option>)}
+              </select></label>
+              <label>방향 설정<select value={control.directionMode ?? 'new_blueprint'}
+                onChange={change => updateControl(index, 'directionMode', change.target.value as ActorControlEvent['directionMode'])}>
+                <option value="new_blueprint">새 오브젝트 기본값</option>
+                <option value="keep">기존 방향 유지</option>
+                <option value="toward_player">플레이어 향하기</option>
+                <option value="away_from_player">플레이어로부터 멀어지기</option>
+              </select></label>
+              <div className="event-option-chips">
+                <label className="event-checkbox"><input type="checkbox" checked={control.detachFromParent ?? true}
+                  onChange={change => updateControl(index, 'detachFromParent', change.target.checked)} /> 부모 부착 해제</label>
+                <label className="event-checkbox"><input type="checkbox" checked={control.resetAge ?? true}
+                  onChange={change => updateControl(index, 'resetAge', change.target.checked)} /> 수명·경과 틱 초기화</label>
+              </div>
+              <div className="event-transform-speed">
+                <label className="event-checkbox"><input type="checkbox" checked={control.speedOverride !== undefined}
+                  onChange={change => updateControl(index, 'speedOverride',
+                    change.target.checked ? control.speedOverride ?? 2 : undefined)} /> 속도 덮어쓰기</label>
+                {control.speedOverride !== undefined && <RandomizableNumberInput label="" value={control.speedOverride}
+                  defaultValue={2} min={0} max={100} step={0.1}
+                  onCommit={value => updateControl(index, 'speedOverride', value)} />}
+              </div>
+            </div>}
+            {control.action === 'tween_transform' && <div className="event-transform-options">
+              <label>지속 틱<input type="number" min="1" max="300000" step="1"
+                value={control.durationTicks ?? 50}
+                onChange={change => updateControl(index, 'durationTicks', Math.max(1, Math.floor(Number(change.target.value))))} /></label>
+              <label className="event-checkbox"><input type="checkbox" checked={control.carryPlayer ?? false}
+                onChange={change => updateControl(index, 'carryPlayer', change.target.checked)} /> 탑승 시 플레이어 함께 이동 (Carry)</label>
+              <label>이징<select value={control.easing ?? 'easeInOutQuad'}
+                onChange={change => updateControl(index, 'easing', change.target.value as ActorControlEvent['easing'])}>
+                <option value="linear">linear</option>
+                <option value="easeInOutQuad">easeInOutQuad</option>
+                <option value="easeOutCubic">easeOutCubic</option>
+                <option value="easeInOutSine">easeInOutSine</option>
+              </select></label>
+              {([
+                ['targetX', 'X'],
+                ['targetY', 'Y'],
+                ['targetWidth', '가로(W)'],
+                ['targetHeight', '세로(H)'],
+              ] as const).map(([key, label]) => {
+                const target = control[key]
+                return <div className="event-tween-target" key={key}>
+                  <label className="event-checkbox"><input type="checkbox" checked={target?.enabled ?? false}
+                    onChange={change => updateControl(index, key, {
+                      enabled: change.target.checked,
+                      value: target?.value ?? 0,
+                      relative: target?.relative ?? false,
+                    })} /> {label}</label>
+                  {target?.enabled && <>
+                    <CommitTextInput value={String(target.value)} onCommit={value => {
+                      const parsed = Number(value)
+                      if (Number.isFinite(parsed)) updateControl(index, key, { ...target, value: parsed })
+                    }} />
+                    <label className="event-checkbox"><input type="checkbox" checked={target.relative ?? false}
+                      onChange={change => updateControl(index, key, { ...target, relative: change.target.checked })} /> 상대(±)</label>
+                  </>}
+                </div>
+              })}
+            </div>}
+            {control.action === 'morph_block_layout' && <div className="event-transform-options">
+              {blockLayouts.length === 0 && <small>저장된 블럭 배치가 없습니다</small>}
+              <label className="event-checkbox"><input type="checkbox" checked={control.carryPlayer ?? false}
+                onChange={change => updateControl(index, 'carryPlayer', change.target.checked)} /> 탑승 시 플레이어 함께 이동 (Carry)</label>
+              <label>목표 블럭 배치<select
+                value={control.targetLayoutId ?? blockLayouts[0]?.id ?? ''}
+                disabled={blockLayouts.length === 0}
+                onChange={change => updateControl(index, 'targetLayoutId', change.target.value)}>
+                {blockLayouts.map(layout => <option key={layout.id} value={layout.id}>{layout.name}</option>)}
+              </select></label>
+              {blockLayouts.find(layout => layout.id === (control.targetLayoutId ?? blockLayouts[0]?.id)) &&
+                <BlockLayoutThumbnail
+                  layout={blockLayouts.find(layout => layout.id === (control.targetLayoutId ?? blockLayouts[0]?.id))!}
+                  ariaLabel="목표 배치 미리보기" />}
+              <label>지속 틱<input type="number" min="1" max="300000" step="1"
+                value={control.durationTicks ?? 50}
+                onChange={change => updateControl(index, 'durationTicks', Math.max(1, Math.floor(Number(change.target.value))))} /></label>
+              <label>스프라이트 전환 틱<input type="number" min="0" max="300000" step="1"
+                value={control.spriteFadeTicks ?? 25}
+                onChange={change => updateControl(index, 'spriteFadeTicks', Math.max(0, Math.floor(Number(change.target.value))))} /></label>
+              <label>이징<select value={control.easing ?? 'easeInOutQuad'}
+                onChange={change => updateControl(index, 'easing', change.target.value as ActorControlEvent['easing'])}>
+                <option value="linear">linear</option>
+                <option value="easeInOutQuad">easeInOutQuad</option>
+                <option value="easeOutCubic">easeOutCubic</option>
+                <option value="easeInOutSine">easeInOutSine</option>
+              </select></label>
+            </div>}
           </>
         })()}
         {event.type === 'reset_scene' && <div className="reset-scene-options">
@@ -676,7 +985,7 @@ export const MarkerEditor = memo(function MarkerEditor({
             <label>팽창 틴트<input type="color" value={color(event.params.expandTint ?? '#f43f5e')}
               onChange={change => updateParam(index, 'expandTint', change.target.value)} /></label>
           </div>
-          <button type="button" className="macro-test-button" onClick={() => onTestEvent(event.offsetSec)}>
+          <button type="button" className="macro-test-button" onClick={() => onTestEvent(event.delayTicks ?? 0)}>
             ▶ 이 안무 위치에서 테스트
           </button>
         </>}
@@ -762,8 +1071,9 @@ export const MarkerEditor = memo(function MarkerEditor({
             <select value={event.params.targetBlueprintId ?? ''}
               onChange={change => {
                 const targetBlueprintId = change.target.value
-                updateParam(index, 'targetBlueprintId', targetBlueprintId)
-                updateParam(index, 'emitterId', 'all')
+                updateEvent(index, {
+                  params: { ...event.params, targetBlueprintId, emitterId: 'all' },
+                })
               }}>
               {blueprints.map(blueprint => <option key={blueprint.id} value={blueprint.id}>{blueprint.name}</option>)}
             </select>
@@ -799,7 +1109,7 @@ export const MarkerEditor = memo(function MarkerEditor({
               <option value="">변경 안 함</option><option value="true">켜기 (ON)</option><option value="false">끄기 (OFF)</option>
             </select>
           </label>
-          <details>
+          <details className="set-emitter-overrides">
             <summary>세부 옵션 덮어쓰기</summary>
             <div className="advanced-physics-grid">
               {([
@@ -809,7 +1119,7 @@ export const MarkerEditor = memo(function MarkerEditor({
                 ['angleOffset', '각도 오프셋', -360, 360, 1],
                 ['spreadDeg', '부채꼴 각도', 0, 360, 1],
               ] as const).map(([key, label, min, max, step]) => <div key={key} className="event-checkbox">
-                <label><input type="checkbox" checked={event.params[`override_${key}`] ?? false}
+                <label className="set-emitter-override-toggle"><input type="checkbox" checked={event.params[`override_${key}`] ?? false}
                   onChange={change => updateParam(index, `override_${key}`, change.target.checked)} /> {label}</label>
                 <fieldset disabled={!event.params[`override_${key}`]}>
                   <RandomizableNumberInput label="" value={event.params[key]}
@@ -819,7 +1129,7 @@ export const MarkerEditor = memo(function MarkerEditor({
                 </fieldset>
               </div>)}
             </div>
-            <label className="event-checkbox"><input type="checkbox" checked={event.params.override_spawnBlueprintId ?? false}
+            <label className="event-checkbox set-emitter-spawn-override"><input type="checkbox" checked={event.params.override_spawnBlueprintId ?? false}
               onChange={change => updateParam(index, 'override_spawnBlueprintId', change.target.checked)} /> 발사 대상 탄막</label>
             <select disabled={!event.params.override_spawnBlueprintId} value={event.params.spawnBlueprintId ?? ''}
               onChange={change => updateParam(index, 'spawnBlueprintId', change.target.value || undefined)}>
@@ -984,7 +1294,7 @@ export const MarkerEditor = memo(function MarkerEditor({
           <label>효과 색상<input type="color" value={color(event.params.color ?? '#ffffff')}
             onChange={change => updateParam(index, 'color', change.target.value)} /></label>
         </>}
-      </div>)}
+      </details>)}
     </section>
   </>
 })

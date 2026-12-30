@@ -1,4 +1,4 @@
-import type { MusicAnalysis } from './MusicAnalyzer'
+import { MusicAnalyzer, type MusicAnalysis } from './MusicAnalyzer'
 
 export type AudioLoadPhase = 'idle' | 'decoding' | 'analyzing' | 'ready'
 export interface AudioLoadStatus {
@@ -33,10 +33,13 @@ export class AudioTimeline {
   private position = 0
   private startedAt = 0
   private playing = false
+  private starting = false
   private rate = 1
   private volume = 1
   private loopRange: AudioLoopRange | null = null
   private loadToken = 0
+  private analysisTask: AbortController | null = null
+  private playbackToken = 0
   private listeners = new Set<(status: AudioLoadStatus) => void>()
   loadPhase: AudioLoadPhase = 'idle'
   analyzeProgress = 0
@@ -46,6 +49,7 @@ export class AudioTimeline {
   musicAnalysis: MusicAnalysis | null = null
   filename = ''
 
+  get playbackRate() { return this.rate }
   get duration() { return Math.max(this.virtualDuration, this.buffer?.duration ?? 0) }
   get audioDuration() { return this.buffer?.duration ?? 0 }
   get hasAudio() { return this.buffer !== null }
@@ -54,6 +58,9 @@ export class AudioTimeline {
   get loadStatus(): AudioLoadStatus {
     return { loadPhase: this.loadPhase, analyzeProgress: this.analyzeProgress, analyzeStage: this.analyzeStage }
   }
+  // Base position after play/seek/loop clamping, before the audio clock advances.
+  get playbackStartSec() { return this.position }
+  get activeLoop() { return this.loopRange }
   get currentTime() {
     if (!this.playing) return this.position
     const now = this.context?.currentTime ?? performance.now() / 1000
@@ -65,7 +72,35 @@ export class AudioTimeline {
     return Math.min(this.duration, elapsedTime)
   }
 
+  async analyze(): Promise<MusicAnalysis | null> {
+    const buffer = this.buffer
+    if (!buffer || this.musicAnalysis) return this.musicAnalysis
+    this.analysisTask?.abort()
+    const task = new AbortController()
+    this.analysisTask = task
+    const signal = task.signal
+    const onProgress = (progress: number, stage: string) => {
+      if (!signal.aborted && progress !== this.analyzeProgress) this.setLoadStatus('analyzing', progress, stage)
+    }
+    this.setLoadStatus('analyzing', 0, '박자 분석')
+    try {
+      const analysis = typeof Worker === 'undefined'
+        ? await MusicAnalyzer.analyze(buffer, { signal, onProgress })
+        : await analyzeInWorker(buffer, signal, onProgress)
+      if (signal.aborted) return null
+      this.musicAnalysis = analysis
+      return analysis
+    } catch (error) {
+      if (signal.aborted) return null
+      throw error
+    } finally {
+      if (this.analysisTask === task) this.analysisTask = null
+      if (!signal.aborted) this.setLoadStatus('ready', 100, '오디오 준비 완료')
+    }
+  }
+
   beginLoading(filename = '') {
+    this.analysisTask?.abort()
     this.loadToken++
     this.stop()
     this.buffer = null
@@ -95,8 +130,9 @@ export class AudioTimeline {
   }
 
   async setLoopRange(range: AudioLoopRange | null) {
-    const wasPlaying = this.playing
+    const wasPlaying = this.playing || this.starting
     if (wasPlaying) this.pause()
+    const previous = this.position
     this.loopRange = range && Number.isFinite(range.startSec) && Number.isFinite(range.endSec) &&
       range.startSec >= 0 && range.endSec > range.startSec
       ? { startSec: range.startSec, endSec: Math.min(range.endSec, this.duration) }
@@ -105,7 +141,8 @@ export class AudioTimeline {
     if (this.loopRange && (this.position < this.loopRange.startSec || this.position >= this.loopRange.endSec)) {
       this.position = this.loopRange.startSec
     }
-    if (wasPlaying) await this.play()
+    if (wasPlaying && !await this.play()) return null
+    return previous === this.position ? null : this.position
   }
 
   private ensureGainNode(context: AudioContext) {
@@ -117,6 +154,7 @@ export class AudioTimeline {
   }
 
   async load(file: Blob, filename = 'audio', cacheKey?: string): Promise<boolean> {
+    this.analysisTask?.abort()
     const token = ++this.loadToken
     this.stop()
     this.buffer = null
@@ -127,6 +165,9 @@ export class AudioTimeline {
     this.setLoadStatus('decoding', 0, '오디오 디코딩')
 
     try {
+      const context = this.context ?? new AudioContext()
+      this.context = context
+      this.ensureGainNode(context)
       const cached = cacheKey ? decodedAudioCache.get(cacheKey) : undefined
       if (cached) {
         this.buffer = cached.buffer
@@ -137,9 +178,6 @@ export class AudioTimeline {
         this.setLoadStatus('ready', 100, '오디오 준비 완료')
         return true
       }
-      const context = this.context ?? new AudioContext()
-      this.context = context
-      this.ensureGainNode(context)
       const data = await file.arrayBuffer()
       if (token !== this.loadToken) return false
       const decoded = await context.decodeAudioData(data.slice(0))
@@ -181,6 +219,8 @@ export class AudioTimeline {
   }
 
   clear() {
+    this.loopRange = null
+    this.analysisTask?.abort()
     this.loadToken++
     this.pause()
     this.buffer = null
@@ -193,11 +233,18 @@ export class AudioTimeline {
   }
 
   async play() {
-    if (this.playing) return
+    if (this.playing) return true
     if (this.loopRange && (this.position < this.loopRange.startSec || this.position >= this.loopRange.endSec)) {
       this.position = this.loopRange.startSec
     } else if (this.position >= this.duration) this.position = 0
-    if (this.context) await this.context.resume()
+    const token = ++this.playbackToken
+    this.starting = true
+    try {
+      if (this.context) await this.context.resume()
+    } finally {
+      if (token === this.playbackToken) this.starting = false
+    }
+    if (token !== this.playbackToken) return false
     this.startedAt = this.context?.currentTime ?? performance.now() / 1000
     if (this.buffer && this.context && this.position < this.buffer.duration) {
       const source = this.context.createBufferSource()
@@ -213,9 +260,12 @@ export class AudioTimeline {
       this.source = source
     }
     this.playing = true
+    return true
   }
 
   pause() {
+    this.playbackToken++
+    this.starting = false
     if (!this.playing) return
     this.position = this.currentTime
     this.playing = false
@@ -225,6 +275,8 @@ export class AudioTimeline {
   }
 
   stop() {
+    this.playbackToken++
+    this.starting = false
     this.playing = false
     this.position = 0
     const source = this.source
@@ -234,23 +286,52 @@ export class AudioTimeline {
   }
 
   async seek(time: number) {
-    const resume = this.playing
+    const resume = this.playing || this.starting
     this.pause()
     this.position = Math.max(0, Math.min(this.duration, time))
-    if (resume && this.position < this.duration) await this.play()
+    if (resume && this.position < this.duration) return this.play()
+    return true
   }
 
   async setRate(rate: number) {
-    const resume = this.playing
+    const resume = this.playing || this.starting
     this.pause()
     this.rate = rate
-    if (resume) await this.play()
+    if (resume) return this.play()
+    return true
   }
 
   dispose() {
+    this.analysisTask?.abort()
+    this.loadToken++
     this.pause()
     this.gainNode?.disconnect()
     this.gainNode = null
     void this.context?.close()
+  }
+}
+
+async function analyzeInWorker(
+  buffer: AudioBuffer,
+  signal: AbortSignal,
+  onProgress: (progress: number, stage: string) => void,
+) {
+  const worker = new Worker(new URL('./musicAnalyzer.worker.ts', import.meta.url), { type: 'module' })
+  try {
+    return await new Promise<MusicAnalysis>((resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+      worker.onerror = event => reject(new Error(event.message || '분석 워커 오류'))
+      worker.onmessageerror = () => reject(new Error('분석 결과를 읽을 수 없습니다.'))
+      worker.onmessage = ({ data }) => {
+        if (data.type === 'progress') onProgress(data.progress, data.stage)
+        else if (data.type === 'result') resolve(data.analysis)
+        else reject(new Error(data.error))
+      }
+      // Transferring AudioBuffer channel memory directly would break playback.
+      const channels = Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i).slice().buffer)
+      worker.postMessage({ type: 'analyze', channels, sampleRate: buffer.sampleRate, duration: buffer.duration }, channels)
+    })
+  } finally {
+    worker.terminate()
   }
 }

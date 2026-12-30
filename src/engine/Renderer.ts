@@ -8,15 +8,10 @@ import type { SpriteManager } from './SpriteManager'
 import type { VfxRenderer } from './VfxRenderer'
 import type { MusicAnalysis } from '../audio/MusicAnalyzer'
 import type { ActorWorld } from './core/ActorWorld'
-import type { PlacedBlock } from '../types/timeline'
-import type { TilesetRegistry } from './TilesetRegistry'
 
 export class Renderer {
   private readonly ctx: CanvasRenderingContext2D
   private readonly sprites: SpriteManager
-  private blockCanvas: HTMLCanvasElement | null = null
-  private cachedBlocks: PlacedBlock[] | null = null
-  private cachedTilesetRevision = -1
 
   constructor(
     ctx: CanvasRenderingContext2D,
@@ -24,11 +19,6 @@ export class Renderer {
   ) {
     this.ctx = ctx
     this.sprites = sprites
-  }
-
-  clearBlockCache() {
-    this.cachedBlocks = null
-    this.cachedTilesetRevision = -1
   }
 
   draw(
@@ -47,12 +37,11 @@ export class Renderer {
     analysis: MusicAnalysis | null,
     emitters: EmitterManager,
     actorWorld?: ActorWorld,
-    blocks: PlacedBlock[] = [],
-    tilesets?: TilesetRegistry,
+    beatOffsetSec = 0,
   ) {
     const ctx = this.ctx
     ctx.setTransform(1, 0, 0, 1, 0, 0)
-    this.drawBackground(backgrounds, frame, bpm)
+    this.drawBackground(backgrounds, frame - beatOffsetSec * 50, bpm)
     ctx.save()
     camera.apply(ctx, frame)
     if (backgrounds.currentConfig.type === 'grid') {
@@ -61,7 +50,6 @@ export class Renderer {
       this.drawGrid(ctx)
       ctx.restore()
     }
-    if (tilesets && blocks.length) this.drawBlocks(ctx, blocks, tilesets)
     platforms.draw(ctx)
     ctx.shadowColor = '#ff698e'
     ctx.shadowBlur = 24
@@ -83,7 +71,7 @@ export class Renderer {
       ctx.fillRect(0, 0, 800, 608)
       ctx.globalAlpha = 1
     }
-    vfx.draw(ctx, frame, player, bpm, analysis)
+    vfx.draw(ctx, frame, player, bpm, analysis, beatOffsetSec)
     if (showHitboxes) {
       ctx.setTransform(1, 0, 0, 1, 0, 0)
       ctx.save()
@@ -103,27 +91,6 @@ export class Renderer {
       ctx.font = '14px sans-serif'
       ctx.fillText('R 키를 눌러 마커에서 다시 시작', 400, 320)
     }
-  }
-
-  private drawBlocks(ctx: CanvasRenderingContext2D, blocks: PlacedBlock[], tilesets: TilesetRegistry) {
-    const revision = tilesets.getRevision()
-    if (!this.blockCanvas) {
-      this.blockCanvas = document.createElement('canvas')
-      this.blockCanvas.width = 800
-      this.blockCanvas.height = 608
-    }
-    if (this.cachedBlocks !== blocks || this.cachedTilesetRevision !== revision) {
-      const layerContext = this.blockCanvas.getContext('2d')
-      if (!layerContext) {
-        for (const block of blocks) tilesets.draw(ctx, block)
-        return
-      }
-      layerContext.clearRect(0, 0, 800, 608)
-      for (const block of blocks) tilesets.draw(layerContext, block)
-      this.cachedBlocks = blocks
-      this.cachedTilesetRevision = revision
-    }
-    ctx.drawImage(this.blockCanvas, 0, 0)
   }
 
   private drawBackground(backgrounds: BackgroundManager, frame: number, bpm: number) {
@@ -196,7 +163,7 @@ export class Renderer {
   ) {
     const config = backgrounds.currentConfig
     const procedural = config.procedural ?? 'none'
-    const pulse = Math.max(0, Math.sin(frame * Math.PI * 2 * bpm / 3000))
+    const pulse = Math.max(0, Math.cos(frame * Math.PI * 2 * bpm / 3000))
     const strength = config.beatPulse ?? 0
     if (strength > 0 && pulse > 0) {
       ctx.save()
@@ -239,7 +206,7 @@ export class Renderer {
       const beatTicks = 3000 / Math.max(1, bpm)
       ctx.lineWidth = 2
       for (let index = 0; index < 5; index++) {
-        const phase = ((frame + index * beatTicks / 5) % beatTicks) / beatTicks
+        const phase = ((frame + (1 + index / 5) * beatTicks) % beatTicks) / beatTicks
         const radius = phase * 520
         ctx.globalAlpha = alpha * (1 - phase)
         ctx.beginPath()

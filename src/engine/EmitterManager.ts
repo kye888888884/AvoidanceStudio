@@ -298,7 +298,7 @@ export class EmitterManager {
           instance.orbitCenterY !== undefined && instance.radialSpeed === 0 && instance.angularSpeed === 0) {
           instance.orbitAngle += radians(instance.orbitSpeed)
           instance.x = instance.orbitCenterX + Math.cos(instance.orbitAngle) * instance.orbitRadius
-          instance.y = instance.orbitCenterY + Math.sin(instance.orbitAngle) * instance.orbitRadius
+          instance.y = instance.orbitCenterY - Math.sin(instance.orbitAngle) * instance.orbitRadius
         }
         instance.angle += instance.spinSpeed
         if (instance.ageTicks === 0 || instance.ageTicks % instance.intervalTicks === 0) {
@@ -363,7 +363,7 @@ export class EmitterManager {
   private emit(instance: SpawnerInstance, player: Player, pool: BulletPool) {
     const total = instance.pattern === 'stream' ? Math.min(1, instance.count) : instance.count
     const aimed = instance.pattern === 'aimed'
-      ? Math.atan2(player.y + 10 - instance.y, player.x - instance.x) * 180 / Math.PI
+      ? Math.atan2(-(player.y + 10 - instance.y), player.x - instance.x) * 180 / Math.PI
       : instance.angle
     const options = {
       sprite: instance.sprite,
@@ -402,7 +402,7 @@ export class EmitterManager {
           x: instance.x,
           y: instance.y,
           hspeed: Math.cos(radians(angle)) * instance.speed,
-          vspeed: Math.sin(radians(angle)) * instance.speed,
+          vspeed: -Math.sin(radians(angle)) * instance.speed,
           ...(instance.childDurationTicks !== undefined ? { durationTicks: instance.childDurationTicks } : {}),
         }, this.definitions)
       } else {
@@ -447,7 +447,7 @@ export class EmitterManager {
     if (step.targetX !== undefined || step.targetY !== undefined) {
       const targetX = step.targetX ?? player.x
       const targetY = step.targetY ?? player.y + 10
-      instance.angle = Math.atan2(targetY - instance.y, targetX - instance.x) * 180 / Math.PI
+      instance.angle = Math.atan2(-(targetY - instance.y), targetX - instance.x) * 180 / Math.PI
     }
   }
 }
@@ -458,7 +458,9 @@ export function deriveEmitterTimelineSpans(
   definitions: EmitterDefinition[] = [],
 ): EmitterTimelineSpan[] {
   const events = markers.flatMap((marker, markerIndex) => marker.events.map((event, eventIndex) => ({
-    timeSec: marker.timeSec + event.offsetSec,
+    timeSec: marker.timeSec + (event.delayTicks !== undefined
+      ? event.delayTicks / 50
+      : 0),
     markerIndex,
     eventIndex,
     event,

@@ -14,6 +14,7 @@ export type SpriteKey =
   | 'sprCherry'
   | 'bullet'
   | 'blood'
+  | (string & {})
 
 export interface SpriteDrawOptions {
   scaleX?: number
@@ -64,10 +65,36 @@ const spriteAliases: Partial<Record<SpriteKey, SpriteAssetKey>> = {
   cherry_red: 'cherry',
   cherry_outline_white: 'cherry',
   sprCherry: 'cherry',
+  Cherry: 'cherry',
+  CherryOutlined: 'cherry_outline',
+}
+
+// Request only paths under public. Vite serves these from /assets and
+// does not need to import the binary files as JavaScript modules.
+const publicPaths = Object.keys(import.meta.glob('/public/assets/sprites/*.{png,jpg,jpeg,webp}'))
+const discoveredSpriteFiles: Record<string, string> = {
+  ...Object.fromEntries(publicPaths.map(path => [path,path.slice('/public'.length)])),
+  ...import.meta.glob<string>(
+    ['/assets/sprites/*.{png,jpg,jpeg,webp}', '/src/assets/sprites/*.{png,jpg,jpeg,webp}'],
+    { eager: true, query: '?url', import: 'default' },
+  ),
+}
+
+export function parseSpriteAssetName(fileName: string): { key: string; label: string; frameCount: number } {
+  const base = fileName.replace(/\.(png|jpe?g|webp)$/i, '')
+  const stripMatch = /_strip(\d+)$/i.exec(base)
+  const frameCount = stripMatch ? Number(stripMatch[1]) : 1
+  let label = base
+    .replace(/_strip\d+$/i, '')
+    .replace(/^spr/i, '')
+  if (/^CherryOulined$/i.test(label) || /^CherryOutlined$/i.test(label)) {
+    label = 'CherryOutlined'
+  }
+  return { key: label, label, frameCount }
 }
 
 function resolveSpriteKey(key: SpriteKey): SpriteAssetKey {
-  if (key === 'sprCherry' || key.startsWith('cherry_glow_') ||
+  if (key === 'sprCherry' || key === 'Cherry' || key.startsWith('cherry_glow_') ||
       key.startsWith('cherry_red') || key.startsWith('cherry_outline_')) return 'cherry'
   return spriteAliases[key] ?? key as SpriteAssetKey
 }
@@ -92,7 +119,12 @@ function loadImage(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image()
     image.onload = () => resolve(image)
-    image.onerror = () => reject(new Error(`스프라이트를 불러올 수 없습니다: ${url}`))
+    let retried = false
+    image.onerror = () => {
+      if (retried) return reject(new Error(`스프라이트를 불러올 수 없습니다: ${url}`))
+      retried = true
+      setTimeout(() => { image.src = url }, 350)
+    }
     image.src = url
   })
 }
@@ -114,16 +146,24 @@ export function setSpriteTransform(
 
 export class SpriteManager {
   private readonly sprites = new Map<SpriteKey, SpriteSheet>()
+  private readonly defaultMasks = new Map<SpriteKey, SpriteMaskConfig>()
   private readonly masks = new Map<SpriteKey, SpriteMaskConfig>()
   private readonly tintedFrames = new Map<string, HTMLCanvasElement>()
   private readonly compositeFrames = new Map<string, HTMLCanvasElement>()
   private readonly compositeMaterials = new Map<string, PreparedCompositeSprite>()
   private readonly parsedColors = new Map<string, ReturnType<typeof parseRgba>>()
-  readonly ready: Promise<void>
+  private loading?: Promise<void>
+  get ready(): Promise<void> {
+    return this.loading ??= typeof Image === 'undefined' ? Promise.resolve() : this.preload()
+  }
 
-  constructor() {
-    this.loadStoredMasks()
-    this.ready = typeof Image === 'undefined' ? Promise.resolve() : this.preload()
+  private readonly standalone: boolean
+
+  constructor(projectMasks?: Record<string, SpriteMaskConfig>, deferred = false) {
+    this.standalone = projectMasks === undefined
+    if (projectMasks) this.applyMasks(projectMasks)
+    else this.loadStoredMasks()
+    if (!deferred) void this.ready
   }
 
   private parseColor(value: string) {
@@ -152,42 +192,69 @@ export class SpriteManager {
   }
 
   private async preload() {
-    const entries = Object.entries(spriteFiles) as [SpriteKey, string][]
-    const results = await Promise.allSettled(entries.map(async ([key, file]) => {
-      const match = /_strip(\d+)(?:\s+copy\s+\d+)?\.png$/i.exec(file)
-      const image = await loadImage(`/assets/sprites/${file}`)
+    const entries = new Map<SpriteKey, string>()
+    for (const [key, file] of Object.entries(spriteFiles) as [SpriteKey, string][]) {
+      entries.set(key, `/assets/sprites/${file}`)
+    }
+    for (const [globPath, bundledUrl] of Object.entries(discoveredSpriteFiles)) {
+      const fileName = globPath.split('/').pop() ?? 'sprite.png'
+      const parsed = parseSpriteAssetName(fileName)
+      const key = parsed.label as SpriteKey
+      const publicUrl = globPath.includes('/public/') || globPath.startsWith('/assets/')
+        ? `/assets/sprites/${fileName}`
+        : bundledUrl
+      // Multiple exports can share a label but advertise conflicting strip sizes.
+      // Preserve the first sheet instead of replacing it with the last glob hit.
+      if (!entries.has(key)) entries.set(key, publicUrl)
+    }
+    const assetEntries = [...entries.entries()] as [SpriteKey, string][]
+    const images = new Map<string, Promise<HTMLImageElement>>()
+    const results = await Promise.allSettled(assetEntries.map(async ([key, url]) => {
+      const fileName = url.split('/').pop() ?? `${key}.png`
+      const parsed = parseSpriteAssetName(fileName)
+      const match = /_strip(\d+)(?:\s+copy\s+\d+)?\.(png|jpe?g|webp)$/i.exec(fileName)
+      const pending = images.get(url) ?? loadImage(url)
+      images.set(url, pending)
+      const image = await pending
       const body = this.sprites.get('cherry')
-      const frames = Number(match?.[1] ??
-      (key === 'cherry_outline' && body && image.naturalHeight === body.frameHeight
-        ? image.naturalWidth / body.frameWidth : 0))
+      const stripFrames = match ? Number(match[1]) : parsed.frameCount
+      const frames = stripFrames > 1
+        ? stripFrames
+        : (key === 'cherry_outline' && body && image.naturalHeight === body.frameHeight
+          ? image.naturalWidth / body.frameWidth
+          : 1)
       if (!Number.isInteger(frames) || frames < 1) {
-      throw new Error(`스프라이트 프레임 수를 확인할 수 없습니다: ${file}`)
+        throw new Error(`스프라이트 프레임 수를 확인할 수 없습니다: ${fileName}`)
       }
       if (!image.naturalWidth || !image.naturalHeight || image.naturalWidth % frames !== 0) {
-        throw new Error(`스프라이트 시트 크기가 올바르지 않습니다: ${file}`)
+        throw new Error(`스프라이트 시트 크기가 올바르지 않습니다: ${fileName}`)
       }
-      const sprite = {
+      const sprite: SpriteSheet = {
         image,
         frames,
         frameWidth: image.naturalWidth / frames,
         frameHeight: image.naturalHeight,
       }
       this.sprites.set(key, sprite)
-      if (key !== 'cherry_outline' && !this.masks.has(key)) {
+      if (key === 'Cherry') this.sprites.set('cherry', sprite)
+      if (key === 'CherryOutlined') this.sprites.set('cherry_outline', sprite)
+      if (key !== 'cherry_outline') {
         const bounds = this.scanAlphaBounds(sprite)
         const player = key.startsWith('player_')
-        this.masks.set(key, {
-          originX: player ? sprite.frameWidth / 2 : sprite.frameWidth / 2,
+        const defaults: SpriteMaskConfig = {
+          originX: sprite.frameWidth / 2,
           originY: player ? sprite.frameHeight : sprite.frameHeight / 2,
           shape: player ? 'rectangle' : key.startsWith('cherry') || key === 'bullet' ? 'ellipse' : 'rectangle',
           ...bounds,
-        })
+        }
+        this.defaultMasks.set(key, defaults)
+        if (!this.masks.has(key)) this.masks.set(key, defaults)
       }
     }))
 
     results.forEach((result, index) => {
       if (result.status === 'rejected') {
-        console.warn(`[SpriteManager] ${entries[index][1]} 로드 실패`, result.reason)
+        console.warn(`[SpriteManager] ${assetEntries[index]?.[1] ?? 'sprite'} 로드 실패`, result.reason)
       }
     })
   }
@@ -230,6 +297,7 @@ export class SpriteManager {
   }
 
   private persistMasks() {
+    if (!this.standalone) return
     try {
       globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(this.getMasks()))
     } catch (error) {
@@ -237,12 +305,35 @@ export class SpriteManager {
     }
   }
 
+  getAvailableSprites(): Array<{ key: string; label: string }> {
+    const removed = new Set(['orb', 'needle', 'star', 'block', 'bullet'])
+    const options: Array<{ key: string; label: string }> = []
+    for (const key of this.sprites.keys()) {
+      if (removed.has(key)) continue
+      if (key === 'none' || key === 'blood') continue
+      if (key.startsWith('player_')) continue
+      const parsed = key === 'cherry' ? { key: 'cherry', label: 'Cherry' }
+        : key === 'cherry_outline' ? { key: 'CherryOutlined', label: 'CherryOutlined' }
+          : { key, label: parseSpriteAssetName(`${key}.png`).label }
+      if (!options.some(option => option.key === parsed.key)) options.push(parsed)
+    }
+    if (!options.some(option => option.key === 'cherry')) {
+      options.unshift({ key: 'cherry', label: 'Cherry' })
+    }
+    options.push({ key: 'none', label: '없음(투명)' })
+    return options
+  }
+
+  getFirstSpriteKey(): string {
+    return this.getAvailableSprites().find(option => option.key !== 'none')?.key ?? 'cherry'
+  }
+
   getFrameCount(key: SpriteKey): number | undefined {
     return this.sprites.get(resolveSpriteKey(key))?.frames
   }
 
   hasSprite(key: string): key is SpriteKey {
-    return isSpriteKey(key) && this.sprites.has(resolveSpriteKey(key))
+    return this.sprites.has(resolveSpriteKey(key))
   }
 
   getFrameSize(key: SpriteKey): SpriteFrameSize | undefined {
@@ -257,17 +348,23 @@ export class SpriteManager {
 
   getMasks(): Record<string, SpriteMaskConfig> {
     return Object.fromEntries([...this.masks]
-      .filter(([key]) => key !== 'cherry_outline')
+      // Discovered sheet labels (e.g. PlayerIdle) are render-only aliases.
+      // Export only editable, canonical mask keys accepted by the project schema.
+      .filter(([key]) => Object.hasOwn(spriteFiles, key) && key !== 'cherry_outline')
       .map(([key, config]) => [key, { ...config }]))
   }
 
   setMask(key: SpriteKey, config: SpriteMaskConfig) {
     if (!isMaskConfig(config)) throw new Error(`"${key}" 스프라이트 마스크 설정이 올바르지 않습니다.`)
     this.masks.set(resolveSpriteKey(key), { ...config })
+    if (resolveSpriteKey(key) === 'cherry') this.compositeMaterials.clear()
     this.persistMasks()
   }
 
   applyMasks(configs: Record<string, SpriteMaskConfig>) {
+    this.compositeMaterials.clear()
+    this.masks.clear()
+    for (const [key, defaults] of this.defaultMasks) this.masks.set(key, defaults)
     for (const [key, config] of Object.entries(configs)) {
       if (isSpriteKey(key) && isMaskConfig(config)) this.masks.set(resolveSpriteKey(key as SpriteKey), { ...config })
     }
@@ -408,8 +505,10 @@ export class SpriteManager {
     const nextAlpha = previousAlpha * Math.max(0, Math.min(1, options.alpha ?? 1))
     if (ctx.globalAlpha !== nextAlpha) ctx.globalAlpha = nextAlpha
     if (previousSmoothing) ctx.imageSmoothingEnabled = false
-    const drawX = -material.originX
-    const drawY = -material.originY
+    // Live actors retain prepared cherry frames across mask edits.
+    const origin = this.masks.get('cherry') ?? material
+    const drawX = -origin.originX
+    const drawY = -origin.originY
     if (Math.abs(rotation) < 1e-4 && scaleX === 1 && scaleY === 1) {
       // Caller guarantees ctx is at baseTransform, so world-space position is enough.
       ctx.drawImage(image, x + drawX, y + drawY, material.width, material.height)

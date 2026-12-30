@@ -5,7 +5,7 @@ import { createServer } from 'vite'
 let server, getBlueprintReferences
 
 before(async () => {
-  server = await createServer({ logLevel: 'silent', server: { middlewareMode: true }, appType: 'custom' })
+  server = await createServer({ logLevel: 'silent', configFile: false, server: { middlewareMode: true, hmr: false, ws: false, watch: null }, optimizeDeps: { noDiscovery: true }, appType: 'custom' })
   ;({ getBlueprintReferences } = await server.ssrLoadModule('/src/utils/blueprintReferences.ts'))
 })
 

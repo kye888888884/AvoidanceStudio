@@ -2,16 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { SpriteManager, SpriteKey } from '../engine/SpriteManager'
 
-const spriteOptions: Array<{ key: string; label: string }> = [
-  { key: 'cherry', label: 'Cherry' },
-  { key: 'bullet', label: '탄막' },
-  { key: 'orb', label: '구체' },
-  { key: 'needle', label: '바늘' },
-  { key: 'star', label: '별' },
-  { key: 'block', label: '블록' },
-  { key: 'none', label: '없음(투명)' },
-]
-
 function renderPreview(
   canvas: HTMLCanvasElement,
   key: string,
@@ -96,6 +86,17 @@ export function SpritePicker({
   const popover = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
+  const [spriteRevision, setSpriteRevision] = useState(0)
+  const spriteOptions = manager?.getAvailableSprites() ?? [
+    { key: 'cherry', label: 'Cherry' },
+    { key: 'none', label: '없음(투명)' },
+  ]
+  void spriteRevision
+  useEffect(() => {
+    let active = true
+    void manager?.ready.then(() => { if (active) setSpriteRevision(value => value + 1) })
+    return () => { active = false }
+  }, [manager])
   const current = spriteOptions.find(option => option.key === value) ?? { key: value, label: value || '없음(투명)' }
 
   useEffect(() => {

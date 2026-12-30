@@ -10,7 +10,6 @@ const sprites: { key: SpriteKey; label: string }[] = [
   { key: 'player_jump', label: '플레이어 점프' },
   { key: 'player_fall', label: '플레이어 낙하' },
   { key: 'cherry', label: 'Cherry' },
-  { key: 'bullet', label: '보조 탄막' },
   { key: 'blood', label: '피 파티클' },
 ]
 
@@ -44,7 +43,11 @@ export function SpriteEditorModal({ manager, onClose, onMasksChange }: {
 
   useEffect(() => {
     let active = true
-    void manager.ready.then(() => { if (active) setReady(true) })
+    void manager.ready.then(() => {
+      if (!active) return
+      setMask(manager.getMask('player_idle') ?? defaultMask)
+      setReady(true)
+    })
     return () => { active = false }
   }, [manager])
 

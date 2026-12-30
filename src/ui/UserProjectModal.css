@@ -16,3 +16,9 @@
 .stored-project-delete { height: 28px; border: 1px solid #5b3e4b; border-radius: 4px; background: #392833; color: #e8a3b2; font-size: 9px; }
 .stored-project-empty { padding: 18px 8px; color: #8995a8; font-size: 11px; text-align: center; }.user-project-error { margin-top: 10px; color: #ff9aab; font-size: 10px; line-height: 1.5; overflow-wrap: anywhere; }
 .user-project-secondary { display: block; margin: 16px 0 0 auto; border-color: #3c4658; background: #222937; color: #adb9ca; }
+.new-project-form select { min-width: 0; padding: 0 7px; font-size: 12px; color: #d7deed; border: 1px solid #3c4658; border-radius: 5px; background: #111722; }
+@media (max-width: 480px) {
+  .new-project-form { flex-wrap: wrap; }
+  .new-project-form input { flex-basis: 100%; }
+  .new-project-form select { flex: 1; }
+}

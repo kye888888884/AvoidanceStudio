@@ -17,7 +17,7 @@ before(async () => {
       return lastCanvas
     },
   }
-  server = await createServer({ logLevel: 'silent', server: { middlewareMode: true }, appType: 'custom' })
+  server = await createServer({ logLevel: 'silent', configFile: false, server: { middlewareMode: true, hmr: false, ws: false, watch: null }, optimizeDeps: { noDiscovery: true }, appType: 'custom' })
   ;({ composeSprites, spriteDimensions, spriteSheetFilename } = await server.ssrLoadModule('/src/sprite/composeSprites.ts'))
 })
 after(async () => { await server.close() })

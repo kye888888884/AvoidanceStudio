@@ -1,14 +1,27 @@
-.blueprint-library-panel { min-height: 0; flex: 1; overflow-y: auto; padding: 11px; color: #cbd6e3; }
-.blueprint-list-section, .blueprint-editor { margin-bottom: 10px; padding: 9px; border: 1px solid #30394a; border-radius: 6px; background: #1c2431; }
+.blueprint-library-panel { min-height: 0; flex: 1; overflow-y: auto; padding: 6px; color: #cbd6e3; }
+.blueprint-library-panel, .blueprint-list { scrollbar-color: rgba(110, 170, 155, .48) transparent; scrollbar-width: thin; }
+.blueprint-library-panel::-webkit-scrollbar, .blueprint-list::-webkit-scrollbar { width: 6px; height: 6px; }
+.blueprint-library-panel::-webkit-scrollbar-track, .blueprint-list::-webkit-scrollbar-track { background: transparent; }
+.blueprint-library-panel::-webkit-scrollbar-thumb, .blueprint-list::-webkit-scrollbar-thumb {
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: rgba(110, 170, 155, .48);
+  background-clip: padding-box;
+}
+.blueprint-library-panel::-webkit-scrollbar-thumb:hover, .blueprint-list::-webkit-scrollbar-thumb:hover {
+  background: rgba(155, 224, 202, .72);
+  background-clip: padding-box;
+}
+.blueprint-list-section, .blueprint-editor { margin-bottom: 6px; padding: 6px; border: 1px solid #30394a; border-radius: 6px; background: #1c2431; }
 .blueprint-heading, .blueprint-editor-heading, .blueprint-module-card header, .blueprint-attachment-card header { display: flex; align-items: center; justify-content: space-between; gap: 7px; }
 .blueprint-heading { margin-bottom: 8px; }
 .blueprint-heading > div, .blueprint-editor-heading > div { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .blueprint-heading strong, .blueprint-editor-heading strong { color: #d3deeb; font-size: 11px; }
 .blueprint-heading small, .blueprint-editor-heading small { overflow-wrap: anywhere; color: #77869a; font: 8px 'DM Mono', monospace; }
 .blueprint-heading button, .blueprint-add-row button, .blueprint-editor-actions > button { padding: 6px 8px; border: 1px solid #456b64; border-radius: 4px; background: #263d3b; color: #b6ecdc; font-size: 9px; white-space: nowrap; }
-.blueprint-heading .blueprint-create-button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 29px; padding: 0 9px; border: 1px solid #5b998b; border-radius: 5px; background: linear-gradient(180deg, #31584f, #263d3b); color: #d5fff2; font-weight: 600; transition: background .12s, border-color .12s, transform .08s; }
-.blueprint-heading .blueprint-create-button:hover { border-color: #a0eed9; background: #3a695e; }
-.blueprint-heading .blueprint-create-button:active { transform: translateY(1px); background: #214139; }
+.blueprint-heading-actions .blueprint-create-button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 29px; padding: 0 9px; border: 1px solid #5b998b; border-radius: 5px; background: linear-gradient(180deg, #31584f, #263d3b); color: #d5fff2; font-weight: 600; transition: background .12s, border-color .12s, transform .08s; }
+.blueprint-heading-actions .blueprint-create-button:hover { border-color: #a0eed9; background: #3a695e; }
+.blueprint-heading-actions .blueprint-create-button:active { transform: translateY(1px); background: #214139; }
 .blueprint-add-row { display: flex; gap: 5px; margin: 6px 0; }
 .blueprint-add-row select { min-width: 0; flex: 1; }
 .blueprint-heading-actions { display: flex; align-items: center; gap: 5px; }
@@ -31,7 +44,6 @@
 .blueprint-list-item { display: flex; align-items: stretch; gap: 4px; }
 .blueprint-card { width: 100%; padding: 7px; border: 1px solid #344254; border-radius: 5px; background: #202a38; color: inherit; text-align: left; }
 .blueprint-list-item .blueprint-card { min-width: 0; flex: 1; }
-.blueprint-row-duplicate { align-self: stretch; padding: 0 7px; border: 1px solid #456b64; border-radius: 4px; background: #263d3b; color: #b6ecdc; font-size: 8px; }
 .blueprint-card.active { border-color: #77aa9d; background: #263b3b; }
 .blueprint-card-heading { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .blueprint-card-heading > i { flex: 0 0 auto; font-size: 10px; font-style: normal; }
@@ -41,31 +53,116 @@
 .blueprint-card-heading strong { min-width: 0; overflow: hidden; color: #d5e0ec; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
 .blueprint-card-heading small { margin-left: auto; color: #a7b8cb; font-size: 8px; white-space: nowrap; }
 .blueprint-card-summary { display: block; margin: 4px 0 0 20px; color: #8fa0b4; font: 8px 'DM Mono', monospace; overflow-wrap: anywhere; }
-.blueprint-editor { display: flex; flex-direction: column; gap: 8px; }
+.blueprint-editor { display: flex; flex-direction: column; gap: 5px; }
 .blueprint-editor-heading { margin-bottom: 1px; }
 .blueprint-editor-heading > div { flex: 1; }
 .blueprint-editor-actions { display: flex; gap: 5px; }
 .blueprint-delete, .blueprint-module-card header button, .blueprint-attachment-card header button { padding: 3px 6px; border: 1px solid #67404b; border-radius: 4px; background: #3a252e; color: #f0a2ad; font-size: 8px; }
-.blueprint-editor fieldset { min-width: 0; margin: 0; padding: 8px; border: 1px solid #344254; border-radius: 5px; }
+.blueprint-editor fieldset, .blueprint-section-dropdown { min-width: 0; margin: 0; padding: 6px; border: 1px solid #344254; border-radius: 5px; }
+.blueprint-section-dropdown { background: #18212d; }
+.blueprint-section-dropdown > summary { margin: -2px -2px 8px; padding: 2px; color: #a9decf; font-size: 9px; font-weight: 700; cursor: pointer; list-style: none; }
+.blueprint-section-dropdown > summary::-webkit-details-marker { display: none; }
+.blueprint-section-dropdown > summary::after { content: '▸'; float: right; color: #91daca; }
+.blueprint-section-dropdown[open] > summary::after { content: '▾'; }
+.blueprint-section-dropdown:not([open]) > summary { margin-bottom: 0; }
 .blueprint-editor legend { padding: 0 4px; color: #a9decf; font-size: 9px; }
 .blueprint-editor fieldset > label, .blueprint-module-card > label, .blueprint-attachment-card > label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 7px; color: #9ba8ba; font-size: 8px; }
+.emitter-pattern-label { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; color: #9ba8ba; font-size: 8px; }
 .blueprint-number-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 6px 0; }
 .blueprint-number-grid label { min-width: 0; display: flex; flex-direction: column; gap: 4px; color: #9ba8ba; font-size: 8px; }
 .blueprint-library-panel input[type="color"] { width: 100%; height: 26px; padding: 2px; border: 1px solid #364153; border-radius: 4px; background: #141a25; }
 .blueprint-checkbox { flex-direction: row !important; align-items: center; }
+.blueprint-checkbox > span, .blueprint-checkbox-control > span { color: #aab8c8; font-size: 8px; line-height: 1.25; }
+.blueprint-checkbox-control { display: inline-flex; min-width: 0; align-items: center; gap: 5px; }
+.emitter-checkbox-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; gap: 4px 8px; margin: 4px 0; }
+.emitter-checkbox-group .blueprint-checkbox { width: auto; margin: 0; }
+.emitter-checkbox-full-row { width: 100%; }
 .blueprint-checkbox input { accent-color: #a7e8d6; }
 .emitter-card-list { display: grid; gap: 5px; margin: 6px 0; }
+.emitter-entry { display: grid; gap: 5px; min-width: 0; }
+.emitter-settings-panel { display: grid; gap: 5px; min-width: 0; padding: 6px; border: 1px solid #344254; border-radius: 4px; background: #18212d; }
+.emitter-add-button { display: inline-flex; align-items: center; justify-content: center; min-height: 27px; margin: 3px 0; padding: 0 9px; border: 1px solid #5b998b; border-radius: 5px; background: linear-gradient(180deg, #31584f, #263d3b); color: #d5fff2; font-size: 9px; font-weight: 600; cursor: pointer; transition: background .12s, border-color .12s, transform .08s; }
+.emitter-add-button:hover { border-color: #a0eed9; background: #3a695e; }
+.emitter-add-button:active { transform: translateY(1px); background: #214139; }
 .emitter-card { display: flex; align-items: center; gap: 5px; padding: 5px; border: 1px solid #344254; border-radius: 4px; background: #111a26; }
-.emitter-card .blueprint-checkbox { margin: 0; white-space: nowrap; }
+.emitter-card .blueprint-checkbox { width: auto; flex: 0 0 auto; margin: 0; white-space: nowrap; }
 .emitter-card input[type="text"] { min-width: 0; flex: 1; }
-.emitter-card button { flex: 0 0 auto; padding: 3px 5px; font-size: 8px; }
+.emitter-card button { flex: 0 0 auto; min-height: 23px; padding: 2px 6px; border: 1px solid #3c5260; border-radius: 4px; background: #202a38; color: #b8c6d6; font-size: 8px; line-height: 1; cursor: pointer; transition: background .12s, border-color .12s, color .12s; }
+.emitter-card button:hover { border-color: #628a83; background: #2a3a43; color: #e0eee9; }
+.emitter-card button:active { background: #18232d; }
+.emitter-card button.emitter-card-toggle { min-width: 54px; border-color: #456b64; background: #263d3b; color: #b6ecdc; }
+.emitter-card button.emitter-card-toggle:hover { border-color: #85b9aa; background: #34554e; color: #dcfff3; }
+.emitter-card button.emitter-card-delete { border-color: #67404b; background: #3a252e; color: #f0a2ad; }
+.emitter-card button.emitter-card-delete:hover { border-color: #b76a7a; background: #512e3a; color: #ffd1d7; }
+.emitter-card-summary-badge { max-width: 120px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#a9decf; font-size:8px; }
+.random-sign-toggle { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: #9ba8ba; font-size: 8px; white-space: nowrap; }
+.blueprint-editor select,
+.emitter-options-window select,
+.coordinate-layout-panel select {
+  background:#09090b; border:1px solid #3f3f46; color:#f4f4f5; border-radius:4px; padding:4px 8px; font-size:12px;
+}
+.blueprint-editor select:focus,
+.emitter-options-window select:focus,
+.coordinate-layout-panel select:focus { outline:none; border-color:#0ea5e9; }
+.blueprint-property-dropdown,
+.emitter-entry {
+  box-sizing: border-box;
+  min-width: 0;
+  height: auto;
+  margin: 0 0 6px;
+  padding: 5px;
+  border: 1px solid #344254;
+  border-radius: 5px;
+  background: #18212d;
+  overflow: visible;
+}
+.blueprint-property-dropdown summary,
+.emitter-entry summary {
+  margin: -2px -2px 6px;
+  padding: 2px;
+  color: #a9decf;
+  font-size: 9px;
+  font-weight: 700;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.blueprint-property-dropdown summary:hover,
+.emitter-entry summary:hover { color: #d5fff2; }
+.blueprint-property-dropdown summary::marker,
+.emitter-entry summary::marker { content:""; }
+.blueprint-property-dropdown summary::-webkit-details-marker,
+.emitter-entry summary::-webkit-details-marker { display:none; }
+.blueprint-property-dropdown summary::after,
+.emitter-entry summary::after { content:"▸"; float:right; color:#91daca; }
+.blueprint-property-dropdown[open] summary::after,
+.emitter-entry[open] summary::after { content:"▾"; }
+.blueprint-property-dropdown:not([open]) summary,
+.emitter-entry:not([open]) summary { margin-bottom:0; }
+.emitter-core-controls { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px; padding:6px; border:1px solid #344254; border-radius:4px; background:#18212d; }
+.spawn-zone-container { height:auto; min-width:0; margin-top:5px; padding:5px; border:1px solid #344254; border-radius:5px; background:#18212d; overflow:visible; }
+.spawn-zone-container > summary { margin:-2px -2px 6px; padding:2px; color:#a9decf; font-size:9px; font-weight:700; cursor:pointer; list-style:none; }
+.spawn-zone-container > summary::-webkit-details-marker { display:none; }
+.spawn-zone-container > summary::after { content:'▸'; float:right; color:#91daca; }
+.spawn-zone-container[open] > summary::after { content:'▾'; }
+.spawn-zone-toolbar { display:flex; align-items:center; justify-content:space-between; gap:6px; }
+.spawn-zone-list { display:grid; gap:6px; margin-top:6px; }
+.spawn-zone-card { min-width:0; padding:6px; border:1px solid #344254; border-radius:4px; background:#111a26; }
+.spawn-zone-card-header { display:flex; align-items:center; justify-content:space-between; gap:6px; }
+.spawn-zone-delete { width:24px; height:24px; border:1px solid #67404b; border-radius:4px; background:#3a252e; color:#f0a2ad; cursor:pointer; }
+.spawn-zone-weight { display:grid; grid-template-columns:minmax(0,1fr) 72px auto; align-items:center; gap:6px; color:#9ba8ba; font-size:8px; }
+.spawn-zone-weight small { color:#91daca; font-size:8px; white-space:nowrap; }
+.spawn-zone-empty { margin:4px 0; color:#8391a4; font-size:8px; }
+.emitter-core-controls > label:not(.blueprint-checkbox) { display:flex; flex-direction:column; gap:3px; color:#9ba8ba; font-size:8px; }
 .custom-offset-editor { display: grid; gap: 6px; margin: 6px 0; padding: 7px; border: 1px solid #344254; border-radius: 4px; background: #141c28; }
+.custom-offset-options { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .custom-offset-presets { display: flex; flex-wrap: wrap; gap: 4px; }
 .custom-offset-presets button, .custom-offset-editor > button { padding: 4px 6px; border: 1px solid #456b64; border-radius: 4px; background: #263d3b; color: #b6ecdc; font-size: 8px; }
-.custom-offset-point { display: grid; grid-template-columns: auto repeat(3, minmax(0, 1fr)) auto; align-items: end; gap: 5px; }
+.custom-offset-point { display: grid; grid-template-columns: 18px repeat(2, minmax(0, 1fr)) 24px; align-items: start; gap: 5px; }
 .custom-offset-point small { padding-bottom: 7px; color: #8fa0b4; }
-.custom-offset-point label { min-width: 0; display: flex; flex-direction: column; gap: 3px; color: #9ba8ba; font-size: 8px; }
-.custom-offset-point > button { height: 24px; border: 1px solid #67404b; border-radius: 4px; background: #3a252e; color: #f0a2ad; }
+.custom-offset-point > button { grid-column: 4; grid-row: 1; height: 24px; border: 1px solid #67404b; border-radius: 4px; background: #3a252e; color: #f0a2ad; }
+.custom-offset-point .custom-offset-angle { grid-column: 2 / 4; grid-row: 2; min-width: 0; }
+.custom-offset-point .custom-offset-angle > button { width: 100%; margin-top: 2px; padding: 3px 5px; border: 1px solid #456b64; border-radius: 4px; background: #263d3b; color: #b6ecdc; font-size: 8px; }
 .blueprint-modules { display: flex; flex-direction: column; gap: 6px; }
 .blueprint-module-card, .blueprint-attachment-card { min-width: 0; padding: 7px; border: 1px solid #344254; border-radius: 5px; background: #202a38; }
 .blueprint-module-card header, .blueprint-attachment-card header { margin-bottom: 6px; }

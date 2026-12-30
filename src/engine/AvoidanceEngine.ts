@@ -2,6 +2,7 @@ import type { TimelineEvent, TimelineMarker, TimelineProject } from '../types/ti
 import type { BackgroundConfig } from '../types/timeline'
 import type { VfxEffectType } from '../types/timeline'
 import type { MusicAnalysis } from '../audio/MusicAnalyzer'
+import { TimelineSchedule } from './TimelineSchedule'
 import { BackgroundManager } from './BackgroundManager'
 import { BulletPool } from './BulletPool'
 import { CameraFX } from './CameraFX'
@@ -19,7 +20,10 @@ import type { ActorControlEvent, EntityBlueprint, RuntimeEmitterOverride } from 
 import { getBlueprintEmitters } from '../types/blueprint'
 import type { SetEmitterEventParams } from '../types/timeline'
 import { tilesetRegistry } from './TilesetRegistry'
-import type { BlockSegment } from '../types/timeline'
+import { gmlEnabled } from '../types/gml'
+import { GmlBridge } from '../gml/bridge'
+import type { GmlStatus } from '../gml/messages'
+import type { SoundEvent } from '../gml/runtime'
 
 export const FIXED_DT = 20
 export interface EngineLoopRange {
@@ -30,7 +34,6 @@ export type EngineFrameListener = (timeSec: number, activeBulletCount: number) =
 interface EngineSnapshot {
   tick: number
   markerIndex: number
-  eventIndex: number
   actorWorld: ReturnType<ActorWorld['createSnapshot']>
   bullets: ReturnType<BulletPool['createSnapshot']>
   emitters: ReturnType<EmitterManager['createSnapshot']>
@@ -67,8 +70,14 @@ export class AvoidanceEngine {
   private vfx = new VfxRenderer()
   private sprites: SpriteManager
   private renderer: Renderer
+  private context: CanvasRenderingContext2D
+  private gml?: GmlBridge
+  onGmlStatus: (state: GmlStatus) => void = () => {}
+  private gmlMusicDuration = 0
+  onGmlSounds: (sounds: SoundEvent[]) => void = () => {}
   private keys = new Set<string>()
-  private markerIndex = 0
+  private readonly schedule = new TimelineSchedule()
+  private markerIndex = -1
   private frame = 0
   private accumulator = 0
   private lastClock = 0
@@ -86,9 +95,8 @@ export class AvoidanceEngine {
   private readonly snapshots = new Map<number, EngineSnapshot>()
   private readonly frameListeners = new Set<EngineFrameListener>()
   private readonly actorPlatformSurfaces: PlatformSurface[] = []
-  private readonly blockSurfaces: PlatformSurface[] = []
-  private readonly blockSurfaceIds: string[] = []
   private readonly playerSurfaces: PlatformSurface[] = []
+  private tilesetUnsubscribe: (() => void) | null = null
   private bakeHorizonTick = 120 * 50
   private clock: () => number
   invincible = false
@@ -115,24 +123,74 @@ export class AvoidanceEngine {
   constructor(canvas: HTMLCanvasElement, project: TimelineProject, clock: () => number) {
     this.project = project
     this.actorWorld.setRuntimeEmitterOverrides(this.runtimeEmitterOverrides)
-    this.actorWorld.setSeed(project.seed ?? 0x6d2b79f5)
     this.clock = clock
-    this.actorWorld.setBlueprints([
-      ...legacyEmitterBlueprints(project.emitterDefs ?? []),
-      ...(project.blueprints ?? []),
-    ])
     const ctx = canvas.getContext('2d')
     if (!ctx) throw new Error('캔버스를 초기화할 수 없습니다.')
-    this.sprites = new SpriteManager()
-    if (project.spriteMasks) this.sprites.applyMasks(project.spriteMasks)
+    this.sprites = new SpriteManager(project.spriteMasks ?? {}, gmlEnabled(project))
+    this.context = ctx
     this.renderer = new Renderer(ctx, this.sprites)
+    this.tilesetUnsubscribe = tilesetRegistry.subscribe(() => this.draw())
+    this.actorWorld.onCapacityExceeded = (resource, limit) => {
+      const label = resource === 'actors' ? '오브젝트' : '발사기'
+      this.onError(`동시 ${label} 수가 ${limit.toLocaleString()}개에 도달해 추가 생성을 건너뛰었습니다.`)
+    }
     this.pool.onFull = () => this.onError('탄막 풀이 가득 찼습니다 (최대 6,000개). 추가 탄막을 생성할 수 없습니다.')
-    this.seek(0)
+    if (gmlEnabled(project)) this.loadGml(true)
+    else this.seek(0)
     this.loop = this.loop.bind(this)
   }
 
-  setKey(code: string, down: boolean) { if (down) this.keys.add(code); else this.keys.delete(code) }
-  clearKeys() { this.keys.clear() }
+  private loadGml(reset: boolean) {
+    const p = this.project
+    if (!gmlEnabled(p)) return
+    if (!this.gml) {
+      this.clearKeys()
+      const bridge = this.gml = new GmlBridge(this.context)
+      bridge.onState = state => {
+        this.onGmlStatus(state)
+        this.onSnapshotProgress(state.progress ?? (state.phase === 'ready' ? 1 : 0))
+      }
+      bridge.onPresented = (status, sounds) => {
+        if (!this.running) this.onGmlStatus(status)
+        if (!status.dead) this.deadReported = false
+        if (this.running) this.onGmlSounds(sounds)
+        if (!this.running || status.dead || status.ended) {
+          if (status.dead && this.pauseOnDeath || status.ended) this.frame = status.frame
+          this.report()
+          this.notifyFrameListeners()
+        }
+      }
+    }
+    if (reset) {
+      this.frame = 0
+      this.accumulator = 0
+      this.lastClock = this.clock()
+      this.deadReported = false
+      this.gml.clearKeys()
+    }
+    this.markerIndex = p.markers.findLastIndex(m => Math.round(m.timeSec * 50) <= this.frame)
+    if (reset || !this.running) this.onGmlSounds([])
+    this.gml.setCode({
+      project: p.gml, seed: p.seed ?? 0x6d2b79f5, bpm: p.bpm,
+      offset: p.beatOffsetSec, musicDuration: this.gmlMusicDuration,
+    }, this.frame, this.running && !reset)
+    this.notifyFrameListeners()
+  }
+  setGmlMusicDuration(seconds: number) {
+    if (!Number.isFinite(seconds) || seconds < 0 || seconds === this.gmlMusicDuration) return
+    this.gmlMusicDuration = seconds
+    if (this.gml) this.loadGml(false)
+  }
+  getGmlStatus() { return this.gml?.state }
+  inspectGml(name: string) { this.gml?.inspect(name) }
+  rerunGml() { this.loadGml(false) }
+  setGmlMouse(x: number, y: number, buttons: number) { this.gml?.setMouse(x, y, buttons) }
+  setKey(code: string, down: boolean) {
+    if (this.gml) this.gml.setKey(code, down)
+    else if (down) this.keys.add(code)
+    else this.keys.delete(code)
+  }
+  clearKeys() { this.keys.clear(); this.gml?.clearKeys() }
   setRunning(running: boolean) {
     if (!running && this.rafId !== null) {
       cancelAnimationFrame(this.rafId)
@@ -144,7 +202,8 @@ export class AvoidanceEngine {
     if (running) {
       this.startLoop()
     } else {
-      if (this.player.dead && this.player.particles.length) {
+      if (this.gml) this.onGmlStatus(this.gml.state)
+      if (!this.gml && this.player.dead && this.player.particles.length) {
         this.startLoop()
       } else {
         this.draw()
@@ -164,58 +223,70 @@ export class AvoidanceEngine {
     this.draw()
   }
   shootPlayerBullet() {
+    if (this.gml) { this.gml.setKey('KeyZ', true); return true }
     if (!this.player.shoot()) return false
     this.onSfx('shoot')
     this.draw()
     return true
   }
 
-  setProject(project: TimelineProject) {
-    const oldProject = this.project
-    const blueprintsChanged = JSON.stringify(oldProject.blueprints) !== JSON.stringify(project.blueprints) ||
-      JSON.stringify(oldProject.emitterDefs) !== JSON.stringify(project.emitterDefs)
-    const oldBlocks = JSON.stringify(oldProject.blockSegments ?? [])
-    const newBlocks = JSON.stringify(project.blockSegments ?? [])
-    if (blueprintsChanged) this.invalidateFromTick(0)
-    else if (oldProject.bpm !== project.bpm) {
-      this.invalidateFromTick(0)
+  private loadDefinitions() {
+    const { emitterDefs, blueprints, blockLayouts, coordinateLayouts } = this.project
+    this.actorWorld.setBlueprints([...legacyEmitterBlueprints(emitterDefs ?? []), ...(blueprints ?? [])])
+    this.actorWorld.setBlockLayouts(blockLayouts)
+    this.actorWorld.setCoordinateLayouts(coordinateLayouts)
+  }
+
+  setProject(project: TimelineProject, reset = false) {
+    const previous = this.project
+    const changed = (key: keyof TimelineProject) => previous[key] !== project[key] &&
+      JSON.stringify(previous[key]) !== JSON.stringify(project[key])
+    if (gmlEnabled(project)) {
+      this.project = project
+      if (reset || !this.gml || changed('gml') || changed('seed') || changed('bpm') || changed('beatOffsetSec')) {
+        this.loadGml(reset || !this.gml)
+      } else {
+        this.markerIndex = project.markers.findLastIndex(m => Math.round(m.timeSec * 50) <= this.frame)
+        this.report()
+      }
+      return
+    }
+    if (this.gml) {
+      this.onGmlSounds([])
+      this.gml.dispose()
+      this.gml = undefined
+      void this.sprites.ready.then(() => { if (this.tilesetUnsubscribe) this.draw() })
+      reset = true
+    }
+    const definitionsChanged = changed('blueprints') || changed('emitterDefs') ||
+      changed('blockLayouts') || changed('coordinateLayouts')
+    let invalidate = Infinity
+    if (reset || definitionsChanged || changed('seed') || changed('bpm') || changed('beatOffsetSec')) {
+      invalidate = 0
     } else {
-      const oldMarkers = new Map(oldProject.markers.map(marker => [marker.id, marker]))
-      const newMarkers = new Map(project.markers.map(marker => [marker.id, marker]))
-      const changedTimes = [
-        ...oldProject.markers.filter(marker => JSON.stringify(marker) !== JSON.stringify(newMarkers.get(marker.id))),
-        ...project.markers.filter(marker => JSON.stringify(marker) !== JSON.stringify(oldMarkers.get(marker.id))),
-      ].map(marker => Math.round(marker.timeSec * 50))
-      if (changedTimes.length) this.invalidateFromTick(Math.min(...changedTimes))
+      // Index changes matter for snapshots too, including reordering markers on the same tick.
+      for (let i = 0; i < Math.max(previous.markers.length, project.markers.length); i++) {
+        const old = previous.markers[i], next = project.markers[i]
+        // A label or color change must not reset the live player or simulate the level again.
+        if (old === next || old && next && old.id === next.id && old.timeSec === next.timeSec &&
+            JSON.stringify(old.events) === JSON.stringify(next.events) &&
+            JSON.stringify(old.initState) === JSON.stringify(next.initState)) continue
+        invalidate = Math.round(Math.min(old?.timeSec ?? Infinity, next?.timeSec ?? Infinity) * 50)
+        break
+      }
     }
-    if (!blueprintsChanged && oldBlocks !== newBlocks) {
-      this.renderer.clearBlockCache()
-      const oldSegments = oldProject.blockSegments ?? []
-      const newSegments = project.blockSegments ?? []
-      const changedStarts = [
-        ...oldSegments.filter(segment => JSON.stringify(segment) !== JSON.stringify(newSegments.find(item => item.id === segment.id))),
-        ...newSegments.filter(segment => JSON.stringify(segment) !== JSON.stringify(oldSegments.find(item => item.id === segment.id))),
-      ].map(segment => Math.round(segment.startSec * 50))
-      this.invalidateFromTick(changedStarts.length ? Math.min(...changedStarts) : 0)
-    }
-    const previousMarker = this.project.markers[this.markerIndex]
     this.project = project
-    if (oldProject.seed !== project.seed) {
-      this.actorWorld.setSeed(project.seed ?? 0x6d2b79f5)
-      this.invalidateFromTick(0)
-    }
-    this.actorWorld.setBlueprints([
-      ...legacyEmitterBlueprints(project.emitterDefs ?? []),
-      ...(project.blueprints ?? []),
-    ])
-    if (project.spriteMasks) this.sprites.applyMasks(project.spriteMasks)
-    let index = -1
-    while (index + 1 < project.markers.length && Math.round(project.markers[index + 1].timeSec * 50) <= this.frame) index++
-    this.markerIndex = index
-    const marker = project.markers[index]
-    if (marker && (marker.id !== previousMarker?.id || JSON.stringify(marker.initState) !== JSON.stringify(previousMarker.initState))) {
-      this.applyMarkerInitialState(marker, false)
-      this.deadReported = false
+    if (reset || changed('spriteMasks')) this.sprites.applyMasks(project.spriteMasks ?? {})
+    if (invalidate !== Infinity) {
+      this.invalidateFromTick(invalidate)
+      if (reset || (invalidate <= this.frame && !this.running)) {
+        this.seek(reset ? 0 : this.frame / 50)
+        return
+      }
+      if (definitionsChanged) this.loadDefinitions()
+      if (previous.seed !== project.seed) this.actorWorld.setSeed(project.seed ?? 0x6d2b79f5)
+      this.schedule.rebuild(project.markers, this.frame + 1)
+      this.markerIndex = project.markers.findLastIndex(marker => Math.round(marker.timeSec * 50) <= this.frame)
     }
     this.report()
     this.draw()
@@ -227,19 +298,25 @@ export class AvoidanceEngine {
   getCurrentTimeSec() { return this.frame / 50 }
   getCurrentFrame() { return this.frame }
   movePlayerTo(x: number, y: number) {
+    if (this.gml) { this.gml.setMouse(x, y, 0, true); return }
     this.player.moveTo(x, y)
     this.draw()
     this.report()
   }
   getActiveBulletCount() {
+    if (this.gml) return this.gml.state.count
     let actorBullets = 0
     for (const actor of this.actorWorld.actors.values()) {
       if (actor.alive && !actor.isPlatform && actor.kind !== 'platform' && !actor.legacyMirror) actorBullets++
     }
     return this.pool.count + actorBullets
   }
-  isPlayerDead() { return this.player.dead }
+  isPlayerDead() { return this.gml?.state.dead ?? this.player.dead }
   revivePlayerInPlace(graceTicks = 50) {
+    if (this.gml) {
+      this.gml.revivePlayer(graceTicks)
+      return
+    }
     this.player.reviveInPlace(graceTicks)
     this.deadReported = false
     this.accumulator = 0
@@ -248,6 +325,7 @@ export class AvoidanceEngine {
     this.draw()
   }
   getSnapshotProgress() {
+    if (this.gml) return this.gml.state.progress ?? Number(this.gml.state.phase === 'ready')
     const bakedThrough = Math.max(0, ...this.snapshots.keys())
     return this.bakeHorizonTick > 0 ? Math.min(1, bakedThrough / this.bakeHorizonTick) : 1
   }
@@ -259,12 +337,22 @@ export class AvoidanceEngine {
   }
 
   seek(time: number) {
+    if (!Number.isFinite(time)) return
     const target = Math.max(0, Math.round(time * 50))
+    if (this.gml) {
+      this.frame = target
+      this.markerIndex = this.project.markers.findLastIndex(m => Math.round(m.timeSec * 50) <= target)
+      this.onGmlSounds([])
+      this.gml.seek(target)
+      this.finishSeek()
+      return
+    }
     const cachedTick = [...this.snapshots.keys()]
       .filter(snapshotTick => snapshotTick <= target)
       .reduce((nearest, snapshotTick) => Math.max(nearest, snapshotTick), -1)
     if (cachedTick >= 0) {
       this.restoreSnapshot(this.snapshots.get(cachedTick)!)
+      this.schedule.rebuild(this.project.markers, cachedTick + 1)
       while (this.frame < target) this.tick(true)
       this.finishSeek()
       return
@@ -272,10 +360,10 @@ export class AvoidanceEngine {
     this.pool.clear()
     this.runtimeEmitterOverrides.clear()
     this.actorWorld.reset()
-    this.actorWorld.setBlueprints([
-      ...legacyEmitterBlueprints(this.project.emitterDefs ?? []),
-      ...(this.project.blueprints ?? []),
-    ])
+    this.actorWorld.currentTick = 0
+    this.actorWorld.setSeed(this.project.seed ?? 0x6d2b79f5)
+    this.actorWorld.player = this.player
+    this.loadDefinitions()
     this.legacyActorSequence = 0
     this.player.reset()
     this.platforms.reset()
@@ -285,13 +373,10 @@ export class AvoidanceEngine {
     this.camera.reset()
     this.bossX = 400
     this.bossY = 130
-    this.markerIndex = this.project.markers[0].timeSec <= 0 ? 0 : -1
+    this.markerIndex = -1
     this.frame = 0
-    if (this.markerIndex === 0) {
-      const first = this.project.markers[0]
-      this.applyMarkerInitialState(first, true, true)
-      this.emitEvents(first, 0)
-    }
+    this.schedule.rebuild(this.project.markers, 0)
+    this.dispatchTimeline()
     this.storeSnapshot()
     this.deadReported = false
     while (this.frame < target) this.tick(true)
@@ -299,6 +384,7 @@ export class AvoidanceEngine {
   }
 
   private finishSeek() {
+    this.deadReported = false
     this.accumulator = 0
     this.lastClock = this.clock()
     this.report()
@@ -311,14 +397,9 @@ export class AvoidanceEngine {
   }
 
   private captureSnapshot(): EngineSnapshot {
-    const marker = this.project.markers[this.markerIndex]
-    const localFrame = marker ? this.frame - Math.round(marker.timeSec * 50) : -1
-    const eventIndex = marker ? marker.events.reduce((last, event, index) =>
-      Math.round(event.offsetSec * 50) <= localFrame ? index : last, -1) : -1
     return {
       tick: this.frame,
       markerIndex: this.markerIndex,
-      eventIndex,
       actorWorld: this.actorWorld.createSnapshot(),
       bullets: this.pool.createSnapshot(),
       emitters: this.emitters.createSnapshot(),
@@ -368,6 +449,7 @@ export class AvoidanceEngine {
   }
 
   retry() {
+    if (this.gml) { this.seek(this.project.markers[this.markerIndex]?.timeSec ?? 0); return }
     const marker = this.project.markers[this.markerIndex]
     if (!marker) {
       this.seek(0)
@@ -383,83 +465,57 @@ export class AvoidanceEngine {
 
   grantPlayerGrace(graceTicks = 25) {
     if (!Number.isFinite(graceTicks)) return
+    if (this.gml) { this.gml.protect(Math.round(graceTicks)); return }
     this.player.graceTicks = Math.max(this.player.graceTicks, Math.max(0, Math.round(graceTicks)))
   }
 
-  private applyMarkerInitialState(
-    marker: TimelineMarker,
-    respectResetControls = true,
-    applyLegacyEffects = false,
-  ) {
+  private applyMarkerInitialState(marker: TimelineMarker) {
     const state = marker.initState ?? {}
-    if (respectResetControls && state.resetBullets) this.pool.clear()
-    if (respectResetControls && state.resetBullets) this.actorWorld.clearKind('bullet')
-    if (respectResetControls && state.resetPlayer) this.player.reset(state.playerX, state.playerY)
+    if (state.resetBullets) {
+      this.pool.clear()
+      this.actorWorld.clearKind('bullet')
+    }
+    if (state.resetPlayer) this.player.reset(state.playerX, state.playerY)
     if (state.bossX !== undefined) this.bossX = state.bossX
     if (state.bossY !== undefined) this.bossY = state.bossY
-    if (applyLegacyEffects) {
-      const background = state.background ?? (state.bgColor !== undefined
-        ? { type: 'color' as const, color: state.bgColor }
-        : undefined)
-      if (background) this.backgrounds.setConfig(background)
-      this.camera.applyInitialState(state)
-    }
+    const background = state.background ?? (state.bgColor !== undefined
+      ? { type: 'color' as const, color: state.bgColor }
+      : undefined)
+    if (background) this.backgrounds.setConfig(background)
+    this.camera.applyInitialState(state)
   }
 
-  private enterMarker(index: number) {
-    this.markerIndex = index
-    const marker = this.project.markers[index]
-    this.frame = Math.round(marker.timeSec * 50)
-    this.applyMarkerInitialState(marker)
-    this.emitEvents(marker, 0)
+  private dispatchTimeline() {
+    const markers = this.project.markers
+    while (this.markerIndex + 1 < markers.length &&
+        Math.round(markers[this.markerIndex + 1].timeSec * 50) <= this.frame) {
+      this.applyMarkerInitialState(markers[++this.markerIndex])
+    }
+    this.schedule.run(this.frame, event => this.emit(event))
   }
 
   private tick(simulating = false) {
     this.frame++
-    const activeBlockSegment = this.getActiveBlockSegment() ?? null
-    this.actorWorld.setActiveBlockSegment(activeBlockSegment)
+    this.actorWorld.currentTick = this.frame
     if (!simulating && this.loopRange && this.frame >= Math.round(this.loopRange.endSec * 50)) {
       this.seek(this.loopRange.startSec)
       return
     }
-    const next = this.project.markers[this.markerIndex + 1]
-    if (next && this.frame >= Math.round(next.timeSec * 50)) {
-      this.enterMarker(this.markerIndex + 1)
-      this.storeSnapshot()
-      return
-    }
-    const marker = this.project.markers[this.markerIndex]
-    if (marker) this.emitEvents(marker, this.frame - Math.round(marker.timeSec * 50))
+    this.dispatchTimeline()
     this.platforms.update()
-    const beatInterval = Math.max(1, Math.round(3000 / this.project.bpm))
-    if (this.frame % beatInterval === 0) this.actorWorld.notifyBeat()
+    // Round absolute beat positions, never each beat's duration.
+    const beatTicks = 3000 / this.project.bpm
+    const origin = (this.project.beatOffsetSec ?? 0) * 50
+    const beat = Math.round((this.frame - origin) / beatTicks)
+    if (beat >= 0 && Math.round(origin + beat * beatTicks) === this.frame) this.actorWorld.notifyBeat()
     const protectedPlayer = this.invincible || simulating || this.player.graceTicks > 0
     this.actorWorld.step50fps(this.player, protectedPlayer)
-    const blocks = activeBlockSegment?.blocks ?? []
-    for (let index = 0; index < blocks.length; index++) {
-      const block = blocks[index]
-      const surface = this.blockSurfaces[index] ?? (this.blockSurfaces[index] = {
-        id: '', x: 0, y: 0, previousY: 0, width: 0, height: 0,
-        dx: 0, dy: 0, active: true, alpha: 1, color: '#607d8b',
-      })
-      if (this.blockSurfaceIds[index] !== block.id) {
-        this.blockSurfaceIds[index] = block.id
-        surface.id = `block:${block.id}`
-      }
-      surface.x = block.x
-      surface.y = block.y
-      surface.previousY = block.y
-      surface.width = block.w
-      surface.height = block.h
-    }
-    this.blockSurfaces.length = blocks.length
-    this.blockSurfaceIds.length = blocks.length
     const surfaces = this.playerSurfaces
     surfaces.length = 0
     for (const surface of this.platforms.getSurfaces()) surfaces.push(surface)
     this.actorWorld.getPlatformSurfaces(this.actorPlatformSurfaces)
     for (const surface of this.actorPlatformSurfaces) surfaces.push(surface)
-    for (const surface of this.blockSurfaces) surfaces.push(surface)
+    this.player.applyMovingBlockPhysics(surfaces)
     const jumpSound = this.player.update(simulating ? EMPTY_KEYS : this.keys, surfaces, this.infiniteJump)
     if (!simulating && jumpSound) this.onSfx(jumpSound)
     this.emitters.update(this.player, this.pool)
@@ -467,19 +523,8 @@ export class AvoidanceEngine {
     this.camera.update()
     this.backgrounds.update()
     this.vfx.update()
-    this.storeSnapshot()
-  }
-
-  private emitEvents(marker: TimelineMarker, localFrame: number) {
-    for (const event of marker.events) {
-      const start = Math.round(event.offsetSec * 50)
-      const p = event.params
-      const interval = Math.max(1, Math.round(number(p.interval, 0.1, 0.02, 3600) * 50))
-      const repeats = Math.floor(number(event.type === 'spiral' ? p.count : p.repeat, 1, 1, 10000))
-      const elapsed = localFrame - start
-      if (elapsed < 0 || elapsed % interval !== 0 || elapsed / interval >= repeats) continue
-      this.emit(event)
-    }
+    // Interactive movement, deaths and aiming must never pollute a later seek.
+    if (simulating) this.storeSnapshot()
   }
 
   private emit(event: TimelineEvent) {
@@ -750,8 +795,27 @@ export class AvoidanceEngine {
 
   private loop(now: number) {
     this.rafId = null
+    if (this.gml) {
+      const clock = this.clock()
+      if (this.loopRange && clock < this.lastClock) this.seek(clock)
+      this.lastClock = clock
+      this.frame = Math.max(0, Math.floor(clock * 50 + 1e-6))
+      this.markerIndex = this.project.markers.findLastIndex(m => Math.round(m.timeSec * 50) <= this.frame)
+      this.gml.advance(this.frame, {
+        invincible: this.invincible, infiniteJump: this.infiniteJump, showHitbox: this.showHitboxes,
+      }, this.pauseOnDeath)
+      this.onRenderFrame(this.frame, this.frame / 50)
+      this.notifyFrameListeners()
+      if (now - this.lastReport > 50) { this.lastReport = now; this.report() }
+      if (this.running && this.rafId === null) this.scheduleNextFrame()
+      return
+    }
     if (this.running) {
       const clock = this.clock()
+      if (this.loopRange && clock < this.lastClock) {
+        // The audio clock wraps before the next display frame.
+        this.seek(clock)
+      }
       this.accumulator += Math.max(0, clock - this.lastClock) * 1000
       this.lastClock = clock
       // Bound work per display frame without discarding elapsed simulation time.
@@ -777,32 +841,30 @@ export class AvoidanceEngine {
   }
 
   private report() {
-    const newlyDead = this.player.dead && !this.deadReported
+    const newlyDead = (this.gml ? this.gml.state.phase === 'ready' && this.gml.state.dead : this.player.dead) && !this.deadReported
     if (newlyDead) this.deadReported = true
-    this.onFrame(this.frame, this.markerIndex, this.pool.count, newlyDead)
+    this.onFrame(this.frame, this.markerIndex, this.getActiveBulletCount(), newlyDead)
   }
 
   private draw() {
+    if (this.gml) return
     this.renderer.draw(
       this.frame, this.player, this.pool, this.camera, this.backgrounds, this.platforms, this.vfx,
       this.showHitboxes, this.invincible, this.bossX, this.bossY, this.project.bpm, this.musicAnalysis, this.emitters,
-      this.actorWorld,
-      this.getActiveBlockSegment()?.blocks ?? [],
-      tilesetRegistry,
+      this.actorWorld, this.project.beatOffsetSec,
     )
   }
 
-  private getActiveBlockSegment(): BlockSegment | undefined {
-    const timeSec = this.frame / 50
-    return this.project.blockSegments?.find(segment =>
-      timeSec >= segment.startSec && timeSec < segment.endSec) ??
-      this.project.blockSegments?.find(segment => timeSec === segment.endSec)
-  }
-
   dispose() {
+    this.gml?.dispose()
+    this.gml = undefined
     if (this.rafId !== null) cancelAnimationFrame(this.rafId)
     this.rafId = null
     this.running = false
+    if (this.tilesetUnsubscribe) {
+      this.tilesetUnsubscribe()
+      this.tilesetUnsubscribe = null
+    }
     this.frameListeners.clear()
   }
 }
